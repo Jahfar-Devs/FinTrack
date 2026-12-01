@@ -5,16 +5,19 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { parseISO } from "date-fns";
 import { Plus, Calendar, Trash2, CheckCircle, XCircle, Edit2, CalendarDays } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoader, LoadingSpinner } from "@/components/LoadingSpinner";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { FormField } from "@/components/FormField";
+import { Fab } from "@/components/Fab";
 import { ConfirmationModal } from "@/components/ConfirmationModal";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
@@ -136,151 +139,160 @@ export default function PlansPage() {
     return <PageLoader />;
   }
 
+  const isPending = createMutation.isPending || updateMutation.isPending;
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold" data-testid="text-plans-title">Plans</h1>
-          <p className="text-muted-foreground">Plan events, dates, and ideas</p>
-        </div>
-        <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
-          <DialogTrigger asChild>
-            <Button onClick={() => setIsDialogOpen(true)} data-testid="button-add-plan">
-              <Plus className="h-4 w-4 mr-2" />
-              Add Plan
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{selectedPlan ? "Edit Plan" : "Add New Plan"}</DialogTitle>
-              <DialogDescription>
-                {selectedPlan ? "Update your plan details" : "Create a new plan or idea to track"}
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="planDescription">Description</Label>
-                <Textarea
-                  id="planDescription"
-                  placeholder="Describe your plan or idea..."
-                  rows={4}
-                  {...form.register("planDescription")}
-                  data-testid="input-plan-description"
-                />
-                {form.formState.errors.planDescription && (
-                  <p className="text-sm text-destructive">
-                    {form.formState.errors.planDescription.message}
-                  </p>
+    <PageContainer>
+      <PageHeader
+        title="Plans"
+        description="Plan events, dates, and ideas"
+        icon={CalendarDays}
+        iconTone="bg-info/10 text-info"
+        data-testid="text-plans-title"
+        actions={
+          <Button className="hidden md:inline-flex" onClick={() => setIsDialogOpen(true)} data-testid="button-add-plan">
+            <Plus className="h-4 w-4" />
+            Add Plan
+          </Button>
+        }
+      />
+      <Fab onClick={() => setIsDialogOpen(true)} label="Add plan" data-testid="fab-add-plan" />
+
+      <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{selectedPlan ? "Edit Plan" : "Add New Plan"}</DialogTitle>
+            <DialogDescription>
+              {selectedPlan ? "Update your plan details" : "Create a new plan or idea to track"}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
+            <FormField
+              label="Description"
+              htmlFor="planDescription"
+              error={form.formState.errors.planDescription?.message}
+            >
+              <Textarea
+                id="planDescription"
+                placeholder="Describe your plan or idea..."
+                rows={4}
+                {...form.register("planDescription")}
+                data-testid="input-plan-description"
+              />
+            </FormField>
+            <FormField
+              label="Reminder Date"
+              htmlFor="date"
+              optional
+              error={form.formState.errors.date?.message}
+            >
+              <Input
+                id="date"
+                type="date"
+                {...form.register("date")}
+                data-testid="input-plan-date"
+              />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={handleCloseDialog}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isPending} data-testid="button-submit-plan">
+                {isPending ? (
+                  <LoadingSpinner size="sm" />
+                ) : selectedPlan ? (
+                  "Update Plan"
+                ) : (
+                  "Add Plan"
                 )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="date">Reminder Date (Optional)</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  {...form.register("date")}
-                  data-testid="input-plan-date"
-                />
-                {form.formState.errors.date && (
-                  <p className="text-sm text-destructive">
-                    {form.formState.errors.date.message}
-                  </p>
-                )}
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={handleCloseDialog}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={createMutation.isPending || updateMutation.isPending}
-                  data-testid="button-submit-plan"
-                >
-                  {(createMutation.isPending || updateMutation.isPending) ? (
-                    <LoadingSpinner size="sm" />
-                  ) : selectedPlan ? (
-                    "Update Plan"
-                  ) : (
-                    "Add Plan"
-                  )}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {!plans || plans.length === 0 ? (
         <Card>
-          <CardContent className="p-0">
-            <EmptyState
-              icon={Calendar}
-              title="No plans yet"
-              description="Start planning your events, dates, and ideas to stay organized."
-              actionLabel="Add First Plan"
-              onAction={() => setIsDialogOpen(true)}
-            />
-          </CardContent>
+          <EmptyState
+            icon={Calendar}
+            title="No plans yet"
+            description="Start planning your events, dates, and ideas to stay organized."
+            actionLabel="Add First Plan"
+            onAction={() => setIsDialogOpen(true)}
+          />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {plans.map((plan) => (
-            <Card key={plan.id} className="flex flex-col" data-testid={`plan-card-${plan.id}`}>
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+          {plans.map((plan) => {
+            const worked = plan.status === "worked";
+            return (
+              <Card
+                key={plan.id}
+                className="flex flex-col p-4 transition-shadow hover:shadow-md sm:p-5"
+                data-testid={`plan-card-${plan.id}`}
+              >
+                <div className="flex min-w-0 items-center justify-between gap-2">
                   <StatusBadge status={plan.status} />
-                  <div className="flex items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1">
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon-sm"
+                      aria-label="Edit plan"
                       onClick={() => handleEdit(plan)}
                       data-testid={`button-edit-plan-${plan.id}`}
                     >
-                      <Edit2 className="h-4 w-4" />
+                      <Edit2 />
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon-sm"
+                      aria-label="Delete plan"
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       onClick={() => setDeleteConfirm({ open: true, id: plan.id })}
                       data-testid={`button-delete-plan-${plan.id}`}
                     >
-                      <Trash2 className="h-4 w-4 text-destructive" />
+                      <Trash2 />
                     </Button>
                   </div>
                 </div>
-              </CardHeader>
-              <CardContent className="flex-1 flex flex-col">
-                <p className="text-sm flex-1 whitespace-pre-wrap">{plan.planDescription}</p>
-                {plan.date && (
-                  <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                    <CalendarDays className="h-3 w-3" />
-                    <span>{new Date(plan.date).toLocaleDateString()}</span>
-                  </div>
-                )}
-                <div className="mt-4 pt-4 border-t flex justify-between items-center">
+
+                <div className="mt-3 flex min-w-0 flex-1 flex-col gap-3">
+                  <p className="flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+                    {plan.planDescription}
+                  </p>
+                  {plan.date && (
+                    <span className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-lg bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                      <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{parseISO(plan.date).toLocaleDateString()}</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-4 flex min-w-0 items-center justify-between gap-3 border-t pt-3.5">
                   <span className="text-xs text-muted-foreground">Toggle status</span>
                   <Button
-                    variant={plan.status === "worked" ? "default" : "outline"}
+                    variant={worked ? "success" : "outline"}
                     size="sm"
+                    className="shrink-0"
                     onClick={() => handleToggleStatus(plan)}
                     data-testid={`button-toggle-plan-${plan.id}`}
                   >
-                    {plan.status === "worked" ? (
+                    {worked ? (
                       <>
-                        <CheckCircle className="h-4 w-4 mr-1" />
+                        <CheckCircle />
                         Worked
                       </>
                     ) : (
                       <>
-                        <XCircle className="h-4 w-4 mr-1" />
+                        <XCircle />
                         Not Worked
                       </>
                     )}
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -293,6 +305,6 @@ export default function PlansPage() {
         description="Are you sure you want to delete this plan? This action cannot be undone."
         isLoading={deleteMutation.isPending}
       />
-    </div>
+    </PageContainer>
   );
 }

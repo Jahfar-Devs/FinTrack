@@ -12,14 +12,15 @@ import {
   CalendarClock,
   Clock,
   CheckCircle2,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -32,9 +33,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { PageLoader } from "@/components/LoadingSpinner";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
+import { FormField } from "@/components/FormField";
+import { Fab } from "@/components/Fab";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { Reminder, InsertReminder } from "@shared/schema";
 
 type RemindBeforeOption = {
@@ -80,6 +87,9 @@ function calcRemindAt(eventDate: string, eventTime: string, remindBefore: string
       return new Date(year, month - 1, day, 8, 0, 0, 0).toISOString();
   }
 }
+
+/** Select value meaning "leave the saved remind time as it is" (edit only). */
+const KEEP_REMIND_AT = "keep";
 
 const defaultForm = {
   title: "",
@@ -142,12 +152,17 @@ export default function RemindersPage() {
 
   const handleOpenEdit = (reminder: Reminder) => {
     setEditingReminder(reminder);
+    // Pre-select the option that produced the saved remind time. Before, this
+    // was always "same day 8 AM", so saving an edit silently moved the reminder.
+    const matched = REMIND_BEFORE_OPTIONS.find(
+      (o) => calcRemindAt(reminder.eventDate, reminder.eventTime ?? "", o.value) === reminder.remindAt
+    );
     setForm({
       title: reminder.title,
       description: reminder.description ?? "",
       eventDate: reminder.eventDate,
       eventTime: reminder.eventTime ?? "",
-      remindBefore: "same_day_morning",
+      remindBefore: matched?.value ?? KEEP_REMIND_AT,
     });
     setDialogOpen(true);
   };
@@ -164,7 +179,10 @@ export default function RemindersPage() {
       return;
     }
 
-    const remindAt = calcRemindAt(form.eventDate, form.eventTime, form.remindBefore);
+    const remindAt =
+      form.remindBefore === KEEP_REMIND_AT && editingReminder
+        ? editingReminder.remindAt
+        : calcRemindAt(form.eventDate, form.eventTime, form.remindBefore);
 
     const payload: InsertReminder = {
       title: form.title.trim(),
@@ -201,43 +219,42 @@ export default function RemindersPage() {
     }
   };
 
-  return (
-    <div className="p-4 md:p-6 space-y-6 max-w-3xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Bell className="h-6 w-6 text-primary" />
-            Reminders
-          </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Set event reminders — get a popup when you open the app
-          </p>
-        </div>
-        <Button onClick={handleOpenCreate} className="gap-2">
-          <Plus className="h-4 w-4" />
-          <span className="hidden sm:inline">New Reminder</span>
-        </Button>
-      </div>
+  if (isLoading) {
+    return <PageLoader />;
+  }
 
-      {isLoading ? (
-        <div className="flex justify-center py-12">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-        </div>
-      ) : reminders.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center gap-3">
-          <Bell className="h-12 w-12 text-muted-foreground/40" />
-          <p className="text-muted-foreground">No reminders yet. Create your first one!</p>
-        </div>
+  return (
+    <PageContainer className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Reminders"
+        description="Set event reminders — get a popup when you open the app"
+        icon={Bell}
+        iconTone="bg-warning/15 text-warning"
+        data-testid="text-reminders-title"
+        actions={
+          <Button className="hidden md:inline-flex" onClick={handleOpenCreate} data-testid="button-add-reminder">
+            <Plus className="h-4 w-4" />
+            New Reminder
+          </Button>
+        }
+      />
+
+      {reminders.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={Bell}
+            title="No reminders yet"
+            description="Create your first one and get a popup when you open the app."
+            actionLabel="New Reminder"
+            onAction={handleOpenCreate}
+          />
+        </Card>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-6 sm:space-y-7">
           {/* Pending */}
           {pending.length > 0 && (
-            <section>
-              <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3 flex items-center gap-2">
-                <Bell className="h-4 w-4" />
-                Pending ({pending.length})
-              </h2>
+            <section data-testid="section-pending-reminders">
+              <SectionTitle icon={Bell} tone="bg-warning/15 text-warning" label="Pending" count={pending.length} />
               <div className="space-y-3">
                 {pending.map((r) => (
                   <ReminderCard
@@ -255,11 +272,8 @@ export default function RemindersPage() {
 
           {/* Dismissed */}
           {dismissed.length > 0 && (
-            <section>
-              <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3 flex items-center gap-2">
-                <BellOff className="h-4 w-4" />
-                Dismissed ({dismissed.length})
-              </h2>
+            <section data-testid="section-dismissed-reminders">
+              <SectionTitle icon={BellOff} tone="bg-muted text-muted-foreground" label="Dismissed" count={dismissed.length} />
               <div className="space-y-3">
                 {dismissed.map((r) => (
                   <ReminderCard
@@ -278,6 +292,8 @@ export default function RemindersPage() {
         </div>
       )}
 
+      <Fab onClick={handleOpenCreate} label="New reminder" data-testid="fab-add-reminder" />
+
       {/* Create / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
         <DialogContent className="sm:max-w-md">
@@ -285,21 +301,25 @@ export default function RemindersPage() {
             <DialogTitle>
               {editingReminder ? "Edit Reminder" : "New Reminder"}
             </DialogTitle>
+            <DialogDescription>
+              {editingReminder ? "Update the event details" : "Pick an event and when to be reminded"}
+            </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="title">Event Title *</Label>
+          <div className="space-y-4">
+            <FormField
+              label={<>Event Title <span className="text-destructive">*</span></>}
+              htmlFor="title"
+            >
               <Input
                 id="title"
                 placeholder="e.g. Doctor appointment"
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               />
-            </div>
+            </FormField>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="description">Description (optional)</Label>
+            <FormField label="Description" htmlFor="description" optional>
               <Textarea
                 id="description"
                 placeholder="Add notes or details..."
@@ -307,31 +327,31 @@ export default function RemindersPage() {
                 value={form.description}
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               />
-            </div>
+            </FormField>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="eventDate">Event Date *</Label>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField
+                label={<>Event Date <span className="text-destructive">*</span></>}
+                htmlFor="eventDate"
+              >
                 <Input
                   id="eventDate"
                   type="date"
                   value={form.eventDate}
                   onChange={(e) => setForm((f) => ({ ...f, eventDate: e.target.value }))}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="eventTime">Event Time (optional)</Label>
+              </FormField>
+              <FormField label="Event Time" htmlFor="eventTime" optional>
                 <Input
                   id="eventTime"
                   type="time"
                   value={form.eventTime}
                   onChange={(e) => setForm((f) => ({ ...f, eventTime: e.target.value }))}
                 />
-              </div>
+              </FormField>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="remindBefore">Remind Me</Label>
+            <FormField label="Remind Me" htmlFor="remindBefore">
               <Select
                 value={form.remindBefore}
                 onValueChange={(v) => setForm((f) => ({ ...f, remindBefore: v }))}
@@ -340,6 +360,11 @@ export default function RemindersPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {editingReminder && form.remindBefore === KEEP_REMIND_AT && (
+                    <SelectItem value={KEEP_REMIND_AT}>
+                      Keep current ({formatRemindAt(editingReminder.remindAt)})
+                    </SelectItem>
+                  )}
                   {REMIND_BEFORE_OPTIONS.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
                       {opt.label}
@@ -347,20 +372,30 @@ export default function RemindersPage() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
 
             {form.eventDate && (
-              <p className="text-xs text-muted-foreground bg-muted rounded-md px-3 py-2">
-                You will be reminded on:{" "}
-                <strong>
-                  {formatRemindAt(calcRemindAt(form.eventDate, form.eventTime, form.remindBefore))}
-                </strong>
-              </p>
+              <div
+                className="flex min-w-0 items-start gap-2.5 rounded-xl border border-info/20 bg-info/10 px-3.5 py-3"
+                data-testid="text-remind-preview"
+              >
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+                <p className="min-w-0 break-words text-[13px] leading-relaxed text-muted-foreground">
+                  You will be reminded on:{" "}
+                  <strong className="font-semibold text-foreground">
+                    {formatRemindAt(
+                      form.remindBefore === KEEP_REMIND_AT && editingReminder
+                        ? editingReminder.remindAt
+                        : calcRemindAt(form.eventDate, form.eventTime, form.remindBefore)
+                    )}
+                  </strong>
+                </p>
+              </div>
             )}
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={handleCloseDialog}>
+            <Button type="button" variant="outline" onClick={handleCloseDialog}>
               Cancel
             </Button>
             <Button
@@ -372,7 +407,31 @@ export default function RemindersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
+  );
+}
+
+function SectionTitle({
+  icon: Icon,
+  tone,
+  label,
+  count,
+}: {
+  icon: LucideIcon;
+  tone: string;
+  label: string;
+  count: number;
+}) {
+  return (
+    <h2 className="mb-3 flex items-center gap-2.5 text-[15px] font-bold">
+      <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-xl", tone)}>
+        <Icon className="h-4 w-4" />
+      </span>
+      {label}
+      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+        {count}
+      </span>
+    </h2>
   );
 }
 
@@ -393,61 +452,71 @@ function ReminderCard({
   formatEventDate,
   muted = false,
 }: ReminderCardProps) {
+  const isPending = reminder.status === "pending";
+
   return (
-    <Card className={muted ? "opacity-60" : ""}>
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex-1 min-w-0 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <p className="font-medium text-sm leading-tight">{reminder.title}</p>
-              <Badge
-                variant={reminder.status === "pending" ? "default" : "secondary"}
-                className="text-[10px] h-4 px-1.5"
-              >
-                {reminder.status === "pending" ? (
-                  <><Bell className="h-2.5 w-2.5 mr-1" />Pending</>
-                ) : (
-                  <><CheckCircle2 className="h-2.5 w-2.5 mr-1" />Dismissed</>
-                )}
-              </Badge>
-            </div>
+    <div
+      className={cn("min-w-0 rounded-2xl border bg-card p-3.5 shadow-sm sm:p-4", muted && "opacity-70")}
+      data-testid={`reminder-item-${reminder.id}`}
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span
+          className={cn(
+            "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+            isPending ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground"
+          )}
+        >
+          {isPending ? <Bell className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
+        </span>
 
-            {reminder.description && (
-              <p className="text-xs text-muted-foreground line-clamp-2">{reminder.description}</p>
-            )}
-
-            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5">
-              <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <CalendarClock className="h-3 w-3" />
-                Event: {formatEventDate(reminder.eventDate, reminder.eventTime)}
-              </span>
-              <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                Remind: {formatRemindAt(reminder.remindAt)}
-              </span>
-            </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="min-w-0 break-words text-[15px] font-semibold leading-snug">{reminder.title}</p>
+            <Badge variant={isPending ? "warning" : "secondary"}>{isPending ? "Pending" : "Dismissed"}</Badge>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => onEdit(reminder)}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-destructive hover:text-destructive"
-              onClick={() => onDelete(reminder.id)}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          {reminder.description && (
+            <p className="mt-1 line-clamp-2 break-words text-[13px] text-muted-foreground">
+              {reminder.description}
+            </p>
+          )}
         </div>
-      </CardContent>
-    </Card>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Edit reminder"
+            onClick={() => onEdit(reminder)}
+            data-testid={`button-edit-reminder-${reminder.id}`}
+          >
+            <Pencil />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Delete reminder"
+            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => onDelete(reminder.id)}
+            data-testid={`button-delete-reminder-${reminder.id}`}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-3 flex min-w-0 flex-col gap-1.5 rounded-xl bg-muted/50 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:gap-x-5">
+        <span className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
+          <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 break-words">
+            Event: {formatEventDate(reminder.eventDate, reminder.eventTime)}
+          </span>
+        </span>
+        <span className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
+          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 break-words">Remind: {formatRemindAt(reminder.remindAt)}</span>
+        </span>
+      </div>
+    </div>
   );
 }

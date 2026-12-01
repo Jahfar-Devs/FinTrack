@@ -11,7 +11,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import type { Reminder } from "@shared/schema";
@@ -95,42 +94,46 @@ export function ReminderPopup() {
         onPointerDownOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-lg">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
-              <Bell className="h-4 w-4 text-primary animate-[bell_0.5s_ease-in-out_2]" />
+        <DialogHeader className="mb-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-warning/15 text-warning">
+              <Bell className="h-5 w-5 animate-[bell_0.5s_ease-in-out_2]" />
             </span>
-            Reminder
-            {pending.length > 1 && (
-              <Badge variant="secondary" className="ml-auto text-xs">
-                {safeIndex + 1} / {pending.length}
-              </Badge>
-            )}
-          </DialogTitle>
+            <div className="min-w-0">
+              <DialogTitle>Reminder</DialogTitle>
+              {pending.length > 1 && (
+                <p className="text-xs font-medium text-muted-foreground">
+                  {safeIndex + 1} of {pending.length} pending
+                </p>
+              )}
+            </div>
+          </div>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="space-y-4">
           {/* Reminder card */}
-          <div className="rounded-xl border bg-muted/40 p-4 space-y-3">
-            <p className="text-base font-semibold leading-tight">{current.title}</p>
+          <div className="min-w-0 space-y-3 rounded-2xl border bg-muted/40 p-4">
+            <p className="break-words text-base font-bold leading-snug">{current.title}</p>
 
             {current.description && (
-              <p className="text-sm text-muted-foreground">{current.description}</p>
+              <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{current.description}</p>
             )}
 
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Event: <strong className="text-foreground">
+            <div className="space-y-2 border-t pt-3">
+              <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
+                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  Event:{" "}
+                  <strong className="font-semibold text-foreground">
                     {formatDate(current.eventDate, current.eventTime)}
                   </strong>
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Clock className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Remind time: <strong className="text-foreground">
+              <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                <span className="min-w-0">
+                  Remind time:{" "}
+                  <strong className="font-semibold text-foreground">
                     {formatRemindAt(current.remindAt)}
                   </strong>
                 </span>
@@ -140,23 +143,33 @@ export function ReminderPopup() {
 
           {/* Navigation for multiple reminders */}
           {pending.length > 1 && (
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={safeIndex === 0}
                 onClick={() => setCurrentIndex((i) => i - 1)}
-                className="gap-1"
               >
                 <ChevronLeft className="h-4 w-4" />
                 Previous
               </Button>
+              <div className="flex items-center gap-1.5">
+                {pending.map((r, i) => (
+                  <span
+                    key={r.id}
+                    className={
+                      i === safeIndex
+                        ? "h-1.5 w-4 rounded-full bg-primary transition-all"
+                        : "h-1.5 w-1.5 rounded-full bg-muted-foreground/30 transition-all"
+                    }
+                  />
+                ))}
+              </div>
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={safeIndex === pending.length - 1}
                 onClick={() => setCurrentIndex((i) => i + 1)}
-                className="gap-1"
               >
                 Next
                 <ChevronRight className="h-4 w-4" />
@@ -166,15 +179,15 @@ export function ReminderPopup() {
         </div>
 
         {/* Actions */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+        <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
           {pending.length > 1 && (
-            <Button variant="outline" size="sm" onClick={handleDismissAll} className="gap-1.5">
-              <X className="h-3.5 w-3.5" />
+            <Button variant="outline" size="lg" onClick={handleDismissAll} className="w-full sm:w-auto">
+              <X className="h-4 w-4" />
               Dismiss All
             </Button>
           )}
-          <Button onClick={handleDismissCurrent} className="gap-1.5">
-            <Bell className="h-3.5 w-3.5" />
+          <Button size="lg" onClick={handleDismissCurrent} className="w-full sm:w-auto">
+            <Bell className="h-4 w-4" />
             Got It
           </Button>
         </div>

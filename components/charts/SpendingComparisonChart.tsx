@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
+import { format } from "date-fns";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
   ChartLegend,
@@ -11,11 +11,14 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { TrendingUp } from "lucide-react";
+import { BarChart3 } from "lucide-react";
+import { SectionCard } from "@/components/SectionCard";
+import { InlineEmpty } from "@/components/EmptyState";
+import { formatCompact, formatCurrency } from "@/lib/format";
 import type { DailyExpense } from "@shared/schema";
 
 const chartConfig = {
-  previous: { label: "Previous", color: "hsl(var(--chart-2))" },
+  previous: { label: "Previous", color: "hsl(var(--chart-3))" },
   current: { label: "Current", color: "hsl(var(--chart-1))" },
 } satisfies ChartConfig;
 
@@ -25,16 +28,14 @@ const monthName = (ym: string) => {
   return new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
 };
 
-const compactCurrency = (value: number) =>
-  new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(value);
-
 interface SpendingComparisonChartProps {
   months: DailyExpense[];
 }
 
 export function SpendingComparisonChart({ months }: SpendingComparisonChartProps) {
   const { data, currentLabel, previousLabel } = useMemo(() => {
-    const currentYm = new Date().toISOString().substring(0, 7);
+    // local month (toISOString gave the UTC month, wrong on the 1st before 05:30 IST)
+    const currentYm = format(new Date(), "yyyy-MM");
     // Guard against documents where `month` might be undefined/null
     const valid = months.filter((m) => typeof m.month === "string" && m.month.length > 0);
     const sorted = [...valid].sort((a, b) => a.month.localeCompare(b.month));
@@ -69,40 +70,44 @@ export function SpendingComparisonChart({ months }: SpendingComparisonChartProps
     };
   }, [months]);
 
+  const empty =
+    data[0].previous === 0 && data[0].current === 0 && data[1].previous === 0 && data[1].current === 0;
+
   return (
-    <Card className="overflow-hidden">
-      <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-          <TrendingUp className="h-5 w-5 text-primary" />
-          Monthly Comparison
-        </CardTitle>
-        <CardDescription>
-          {previousLabel} vs {currentLabel}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="px-4 pb-4">
-        {data[0].previous === 0 && data[0].current === 0 && data[1].previous === 0 && data[1].current === 0 ? (
-          <p className="py-12 text-center text-sm text-muted-foreground">No data available yet.</p>
-        ) : (
-          <ChartContainer config={chartConfig} className="h-[220px] w-full">
-            <BarChart data={data} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" />
-              <XAxis dataKey="category" tickLine={false} axisLine={false} tickMargin={8} fontSize={12} />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                width={44}
-                fontSize={11}
-                tickFormatter={(v) => compactCurrency(Number(v))}
-              />
-              <ChartTooltip content={<ChartTooltipContent />} />
-              <ChartLegend content={<ChartLegendContent />} />
-              <Bar dataKey="previous" fill="var(--color-previous)" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="current" fill="var(--color-current)" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ChartContainer>
-        )}
-      </CardContent>
-    </Card>
+    <SectionCard
+      title="Monthly Comparison"
+      description={`${previousLabel} vs ${currentLabel}`}
+      icon={BarChart3}
+    >
+      {empty ? (
+        <InlineEmpty>No data available yet.</InlineEmpty>
+      ) : (
+        <ChartContainer config={chartConfig} className="aspect-auto h-[230px] w-full">
+          <BarChart data={data} margin={{ top: 8, right: 4, left: -8, bottom: 0 }} barGap={6}>
+            <CartesianGrid vertical={false} strokeDasharray="4 4" className="stroke-border" />
+            <XAxis dataKey="category" tickLine={false} axisLine={false} tickMargin={10} fontSize={12} />
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              width={44}
+              fontSize={11}
+              tickFormatter={(v) => formatCompact(Number(v))}
+            />
+            <ChartTooltip
+              cursor={{ radius: 8 }}
+              content={<ChartTooltipContent formatter={(value, name) => (
+                <div className="flex w-full items-center justify-between gap-4">
+                  <span className="text-muted-foreground">{chartConfig[name as keyof typeof chartConfig]?.label ?? name}</span>
+                  <span className="num font-semibold">{formatCurrency(Number(value))}</span>
+                </div>
+              )} />}
+            />
+            <ChartLegend content={<ChartLegendContent />} />
+            <Bar dataKey="previous" fill="var(--color-previous)" radius={[8, 8, 4, 4]} maxBarSize={56} />
+            <Bar dataKey="current" fill="var(--color-current)" radius={[8, 8, 4, 4]} maxBarSize={56} />
+          </BarChart>
+        </ChartContainer>
+      )}
+    </SectionCard>
   );
 }

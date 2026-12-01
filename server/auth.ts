@@ -2,8 +2,9 @@ import jwt from "jsonwebtoken";
 import { NextResponse } from "next/server";
 import { connectDB } from "./db";
 
-// Same contract as the Express backend: HS256, 7d expiry, payload { userId }
-// where userId is the app-level UUID (never the Mongo _id).
+// HS256, payload { userId } where userId is the app-level UUID (never the
+// Mongo _id). Lifetime comes from JWT_EXPIRES_IN (default 365 days); it used to
+// be hard-coded to 7d, which ignored the env setting.
 export function getJWTSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (!secret || typeof secret !== "string") {
@@ -12,9 +13,23 @@ export function getJWTSecret(): string {
   return secret;
 }
 
+const DEFAULT_EXPIRES_IN = "365d";
+
+/**
+ * "365d", "12h", "90 days" etc. are passed through. A bare number ("365") is
+ * read as days — jsonwebtoken would otherwise treat a unitless string as
+ * milliseconds and the token would expire instantly.
+ */
+export function getTokenExpiry(): string {
+  const raw = process.env.JWT_EXPIRES_IN?.trim();
+  if (!raw) return DEFAULT_EXPIRES_IN;
+  if (/^\d+$/.test(raw)) return `${raw}d`;
+  return raw;
+}
+
 export function signToken(userId: string): string {
   return jwt.sign({ userId }, getJWTSecret(), {
-    expiresIn: "7d",
+    expiresIn: getTokenExpiry() as jwt.SignOptions["expiresIn"],
     algorithm: "HS256",
   });
 }

@@ -5,21 +5,47 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { format, parse, startOfMonth, endOfMonth } from "date-fns";
-import { Plus, Trash2, Wallet, Calendar, DollarSign, ChevronLeft, ChevronRight, TrendingUp, TrendingDown, ArrowUpCircle, ArrowDownCircle } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { format, parse, startOfMonth, endOfMonth, isSameMonth } from "date-fns";
+import {
+  Plus,
+  Trash2,
+  Wallet,
+  Calendar,
+  IndianRupee,
+  ChevronLeft,
+  ChevronRight,
+  TrendingUp,
+  TrendingDown,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Landmark,
+  Banknote,
+  PieChart,
+  Pencil,
+} from "lucide-react";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar as CalendarComponent } from "@/components/ui/calendar";
-import { StatCard } from "@/components/StatCard";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoader, LoadingSpinner } from "@/components/LoadingSpinner";
 import { ConfirmationModal } from "@/components/ConfirmationModal";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { SectionCard } from "@/components/SectionCard";
+import { FormField } from "@/components/FormField";
+import { Fab } from "@/components/Fab";
 import { useToast } from "@/hooks/use-toast";
 import { api, ApiError } from "@/lib/api";
+import { formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { DailyExpense, ExpenseItem } from "@shared/schema";
 
@@ -36,11 +62,24 @@ const expenseDayFormSchema = z.object({
 
 type ExpenseDayFormData = z.infer<typeof expenseDayFormSchema>;
 
+function MoneyInput(props: React.ComponentProps<typeof Input>) {
+  return (
+    <div className="relative min-w-0 self-start">
+      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+        ₹
+      </span>
+      <Input type="number" step="0.01" {...props} className={cn("num pl-8", props.className)} />
+    </div>
+  );
+}
+
 export default function ExpensesPage() {
   const [selectedMonth, setSelectedMonth] = useState<string>(format(new Date(), "yyyy-MM"));
   const [isDayDialogOpen, setIsDayDialogOpen] = useState(false);
   const [isSalaryDialogOpen, setIsSalaryDialogOpen] = useState(false);
   const [isBalanceDistributionDialogOpen, setIsBalanceDistributionDialogOpen] = useState(false);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+  const [distPreview, setDistPreview] = useState<number | null>(null);
   const [deleteDayConfirm, setDeleteDayConfirm] = useState<{ open: boolean; date: string | null }>({ open: false, date: null });
   const [deleteItemConfirm, setDeleteItemConfirm] = useState<{ open: boolean; date: string | null; itemId: string | null }>({ open: false, date: null, itemId: null });
   const { toast } = useToast();
@@ -72,13 +111,18 @@ export default function ExpensesPage() {
     name: "items",
   });
 
+  // Month-level data also feeds the dashboard (months list), keep both fresh
+  const invalidateMonth = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
+    queryClient.invalidateQueries({ queryKey: ["/api/expenses/months"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+  };
+
   const createMonthMutation = useMutation({
     mutationFn: (month: string) =>
       api.post<DailyExpense>("/expenses/month", { month }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/months"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      invalidateMonth();
     },
   });
 
@@ -86,8 +130,7 @@ export default function ExpensesPage() {
     mutationFn: ({ month, salaryCredited }: { month: string; salaryCredited: number }) =>
       api.put<DailyExpense>(`/expenses/month/${month}/salary`, { salaryCredited }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      invalidateMonth();
       toast({ title: "Salary updated", description: "Salary has been updated for this month." });
       setIsSalaryDialogOpen(false);
     },
@@ -105,6 +148,7 @@ export default function ExpensesPage() {
       api.put<DailyExpense>(`/expenses/month/${month}/balance-distribution`, { balanceSBI, balanceKGB, balanceCash }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
+      queryClient.invalidateQueries({ queryKey: ["/api/expenses/months"] });
       toast({ title: "Balance distribution updated", description: "Balance has been distributed across sources." });
       setIsBalanceDistributionDialogOpen(false);
     },
@@ -126,23 +170,17 @@ export default function ExpensesPage() {
         });
       } catch (error: any) {
         if (error instanceof ApiError && error.status === 404) {
-          try {
-            await createMonthMutation.mutateAsync(selectedMonth);
-            return await api.post<DailyExpense>(`/expenses/month/${selectedMonth}/day`, {
-              date: format(data.date, "yyyy-MM-dd"),
-              items: data.items,
-            });
-          } catch (retryError) {
-            throw retryError;
-          }
+          await createMonthMutation.mutateAsync(selectedMonth);
+          return await api.post<DailyExpense>(`/expenses/month/${selectedMonth}/day`, {
+            date: format(data.date, "yyyy-MM-dd"),
+            items: data.items,
+          });
         }
         throw error;
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/months"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      invalidateMonth();
       toast({ title: "Entry added", description: "Your entry has been recorded." });
       handleCloseDayDialog();
     },
@@ -162,8 +200,7 @@ export default function ExpensesPage() {
         items,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      invalidateMonth();
       toast({ title: "Entry updated", description: "Your entry has been updated." });
       handleCloseDayDialog();
     },
@@ -180,8 +217,7 @@ export default function ExpensesPage() {
     mutationFn: (date: string) =>
       api.delete<DailyExpense>(`/expenses/month/${selectedMonth}/day/${date}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      invalidateMonth();
       toast({ title: "Day deleted", description: "The day's entries have been removed." });
     },
     onError: (error) => {
@@ -197,8 +233,7 @@ export default function ExpensesPage() {
     mutationFn: ({ date, itemId }: { date: string; itemId: string }) =>
       api.delete<DailyExpense>(`/expenses/month/${selectedMonth}/day/${date}/item/${itemId}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/expenses/month", selectedMonth] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      invalidateMonth();
       toast({ title: "Item deleted", description: "The item has been removed." });
     },
     onError: (error) => {
@@ -210,12 +245,23 @@ export default function ExpensesPage() {
     },
   });
 
+  const monthDate = parse(selectedMonth, "yyyy-MM", new Date());
+  const monthStart = startOfMonth(monthDate);
+  const monthEnd = endOfMonth(monthDate);
+
   const handleCloseDayDialog = () => {
     setIsDayDialogOpen(false);
     form.reset({
       date: new Date(),
       items: [{ purpose: "", amount: 0, type: "expense" }],
     });
+  };
+
+  /** New entry: pre-pick a date inside the month being viewed (today if it's this month). */
+  const openAddDialog = () => {
+    const today = new Date();
+    form.setValue("date", isSameMonth(today, monthDate) ? today : monthStart);
+    setIsDayDialogOpen(true);
   };
 
   const handleEditDay = (date: string, items: ExpenseItem[]) => {
@@ -250,13 +296,6 @@ export default function ExpensesPage() {
     setSelectedMonth(newMonth);
   };
 
-  const formatCurrency = (amount: number) =>
-    new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      minimumFractionDigits: 0,
-    }).format(amount);
-
   const formatMonthName = (month: string) =>
     format(parse(month, "yyyy-MM", new Date()), "MMMM yyyy");
 
@@ -269,6 +308,9 @@ export default function ExpensesPage() {
   const balanceCash = currentMonthExpense?.balanceCash || 0;
 
   const totalIncome = salaryCredited + monthlyEarnings;
+  const spentPct = totalIncome > 0 ? Math.min(100, Math.round((monthlyTotal / totalIncome) * 100)) : 0;
+  const distributed = balanceSBI + balanceKGB + balanceCash;
+  const isCurrentMonth = selectedMonth === format(new Date(), "yyyy-MM");
 
   // Live totals from the form for the dialog summary
   const formItems = form.watch("items");
@@ -289,568 +331,625 @@ export default function ExpensesPage() {
     ? [...currentMonthExpense.days].sort((a, b) => a.date.localeCompare(b.date))
     : [];
 
+  const isSaving = addDayMutation.isPending || updateDayMutation.isPending;
+  const selectedDate = form.watch("date");
+
+  const sources = [
+    { label: "SBI", value: balanceSBI, icon: Landmark, bar: "bg-primary", chip: "bg-primary/10 text-primary" },
+    { label: "KGB", value: balanceKGB, icon: Landmark, bar: "bg-violet", chip: "bg-violet/10 text-violet" },
+    { label: "Cash", value: balanceCash, icon: Banknote, bar: "bg-success", chip: "bg-success/10 text-success" },
+  ];
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold" data-testid="text-expenses-title">Daily Expenses</h1>
-          <p className="text-muted-foreground">Track your monthly expenses and earnings</p>
-        </div>
-        <div className="flex gap-2">
-          {/* Set Salary Dialog */}
-          <Dialog open={isSalaryDialogOpen} onOpenChange={setIsSalaryDialogOpen}>
-            <DialogTrigger asChild>
-              <Button variant="outline" data-testid="button-set-salary">
-                <DollarSign className="h-4 w-4 mr-2" />
-                Set Salary
-              </Button>
-            </DialogTrigger>
-            <DialogContent key={selectedMonth}>
-              <DialogHeader>
-                <DialogTitle>Set Monthly Salary</DialogTitle>
-                <DialogDescription>
-                  Enter your salary for {formatMonthName(selectedMonth)}
-                </DialogDescription>
-              </DialogHeader>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const formData = new FormData(e.currentTarget);
-                  const salary = parseFloat(formData.get("salary") as string);
-                  if (!isNaN(salary) && salary >= 0) {
-                    updateSalaryMutation.mutate({ month: selectedMonth, salaryCredited: salary });
-                  }
-                }}
-                className="space-y-4"
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="salary">Salary Amount</Label>
-                  <Input
-                    id="salary"
-                    name="salary"
-                    type="number"
-                    placeholder="Enter salary amount"
-                    defaultValue={salaryCredited || 0}
-                    data-testid="input-salary"
-                  />
-                </div>
-                <div className="flex justify-end gap-3">
-                  <Button type="button" variant="outline" onClick={() => setIsSalaryDialogOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={updateSalaryMutation.isPending} data-testid="button-submit-salary">
-                    {updateSalaryMutation.isPending ? <LoadingSpinner size="sm" /> : "Update Salary"}
-                  </Button>
-                </div>
-              </form>
-            </DialogContent>
-          </Dialog>
-
-          {/* Add Expense / Earning Dialog */}
-          <Dialog open={isDayDialogOpen} onOpenChange={(open) => !open && handleCloseDayDialog()}>
-            <DialogTrigger asChild>
-              <Button onClick={() => setIsDayDialogOpen(true)} data-testid="button-add-expense">
-                <Plus className="h-4 w-4 mr-2" />
-                Add Entry
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Add Daily Entry</DialogTitle>
-                <DialogDescription>
-                  Add expenses or earnings for a specific day in {formatMonthName(selectedMonth)}
-                </DialogDescription>
-              </DialogHeader>
-              <form onSubmit={form.handleSubmit(handleSubmitDay)} className="space-y-6">
-                {/* Date Picker */}
-                <div className="space-y-2">
-                  <Label>Date</Label>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="outline"
-                        className={cn(
-                          "w-full justify-start text-left font-normal",
-                          !form.watch("date") && "text-muted-foreground"
-                        )}
-                        data-testid="button-select-date"
-                      >
-                        <Calendar className="mr-2 h-4 w-4" />
-                        {form.watch("date") ? format(form.watch("date"), "PPP") : "Pick a date"}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
-                      <CalendarComponent
-                        mode="single"
-                        selected={form.watch("date")}
-                        onSelect={(date) => date && form.setValue("date", date)}
-                        initialFocus
-                        disabled={(date) => {
-                          const monthStart = startOfMonth(parse(selectedMonth, "yyyy-MM", new Date()));
-                          const monthEnd = endOfMonth(parse(selectedMonth, "yyyy-MM", new Date()));
-                          return date < monthStart || date > monthEnd;
-                        }}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                </div>
-
-                {/* Items */}
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label>Items</Label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => append({ purpose: "", amount: 0, type: "expense" })}
-                      data-testid="button-add-item"
-                    >
-                      <Plus className="h-4 w-4 mr-1" />
-                      Add Item
-                    </Button>
-                  </div>
-
-                  {fields.map((field, index) => {
-                    const itemType = form.watch(`items.${index}.type`);
-                    const isEarning = itemType === "earning";
-
-                    return (
-                      <div
-                        key={field.id}
-                        className={cn(
-                          "flex gap-3 items-start p-3 rounded-lg border",
-                          isEarning ? "border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/30" : "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30"
-                        )}
-                      >
-                        {/* Type Toggle */}
-                        <div className="flex flex-col gap-1 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => form.setValue(`items.${index}.type`, "expense")}
-                            className={cn(
-                              "flex items-center gap-1 text-xs font-medium px-2 py-1 rounded transition-colors",
-                              !isEarning
-                                ? "bg-red-500 text-white"
-                                : "text-muted-foreground hover:bg-muted"
-                            )}
-                            title="Mark as Expense"
-                          >
-                            <ArrowDownCircle className="h-3 w-3" />
-                            Exp
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => form.setValue(`items.${index}.type`, "earning")}
-                            className={cn(
-                              "flex items-center gap-1 text-xs font-medium px-2 py-1 rounded transition-colors",
-                              isEarning
-                                ? "bg-green-500 text-white"
-                                : "text-muted-foreground hover:bg-muted"
-                            )}
-                            title="Mark as Earning"
-                          >
-                            <ArrowUpCircle className="h-3 w-3" />
-                            Earn
-                          </button>
-                        </div>
-
-                        {/* Purpose */}
-                        <div className="flex-1 space-y-1">
-                          <Input
-                            placeholder={isEarning ? "Source (e.g., Freelance, Bonus)" : "Purpose (e.g., Food, Travel)"}
-                            {...form.register(`items.${index}.purpose`)}
-                            data-testid={`input-purpose-${index}`}
-                          />
-                          {form.formState.errors.items?.[index]?.purpose && (
-                            <p className="text-xs text-destructive">
-                              {form.formState.errors.items[index]?.purpose?.message}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Amount */}
-                        <div className="w-32 space-y-1">
-                          <Input
-                            type="number"
-                            placeholder="Amount"
-                            {...form.register(`items.${index}.amount`, { valueAsNumber: true })}
-                            data-testid={`input-amount-${index}`}
-                          />
-                        </div>
-
-                        {/* Remove */}
-                        {fields.length > 1 && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => remove(index)}
-                            data-testid={`button-remove-${index}`}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Summary */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex items-center justify-between p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-lg">
-                    <span className="text-sm font-medium text-red-700 dark:text-red-400 flex items-center gap-1">
-                      <TrendingDown className="h-4 w-4" />
-                      Expenses
-                    </span>
-                    <span className="font-mono font-bold text-red-700 dark:text-red-400">
-                      {formatCurrency(formExpenseTotal)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-lg">
-                    <span className="text-sm font-medium text-green-700 dark:text-green-400 flex items-center gap-1">
-                      <TrendingUp className="h-4 w-4" />
-                      Earnings
-                    </span>
-                    <span className="font-mono font-bold text-green-700 dark:text-green-400">
-                      {formatCurrency(formEarningsTotal)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-3">
-                  <Button type="button" variant="outline" onClick={handleCloseDayDialog}>
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={addDayMutation.isPending || updateDayMutation.isPending}
-                    data-testid="button-submit-expense"
-                  >
-                    {addDayMutation.isPending || updateDayMutation.isPending ? (
-                      <LoadingSpinner size="sm" />
-                    ) : (
-                      "Save Entry"
-                    )}
-                  </Button>
-                </div>
-              </form>
-            </DialogContent>
-          </Dialog>
-        </div>
-      </div>
-
-      {/* Month Selector */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between">
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => handleMonthChange("prev")}
-              data-testid="button-prev-month"
-            >
-              <ChevronLeft className="h-4 w-4" />
+    <PageContainer>
+      <PageHeader
+        title="Daily Expenses"
+        description="Track your monthly expenses and earnings"
+        icon={Wallet}
+        iconTone="bg-success/10 text-success"
+        data-testid="text-expenses-title"
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setIsSalaryDialogOpen(true)} data-testid="button-set-salary">
+              <IndianRupee className="h-4 w-4" />
+              Set Salary
             </Button>
-            <div className="text-center">
-              <h2 className="text-2xl font-bold">{formatMonthName(selectedMonth)}</h2>
-              {currentMonthExpense && (
-                <div className="flex flex-wrap justify-center gap-4 mt-2 text-sm">
-                  <span className="text-muted-foreground">Salary: {formatCurrency(salaryCredited)}</span>
-                  {monthlyEarnings > 0 && (
-                    <span className="text-green-600 dark:text-green-400 font-medium">
-                      + Earnings: {formatCurrency(monthlyEarnings)}
-                    </span>
+            <Button onClick={openAddDialog} className="hidden md:inline-flex" data-testid="button-add-expense">
+              <Plus className="h-4 w-4" />
+              Add Entry
+            </Button>
+          </>
+        }
+      />
+
+      {/* Month overview */}
+      <Card className="overflow-hidden rounded-3xl">
+        <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-2 py-2 sm:px-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => handleMonthChange("prev")}
+            aria-label="Previous month"
+            data-testid="button-prev-month"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </Button>
+          <div className="min-w-0 text-center">
+            <h2 className="truncate text-lg font-bold tracking-tight sm:text-xl">{formatMonthName(selectedMonth)}</h2>
+            {isCurrentMonth ? (
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">This month</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSelectedMonth(format(new Date(), "yyyy-MM"))}
+                className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-primary"
+              >
+                Jump to today
+              </button>
+            )}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => handleMonthChange("next")}
+            aria-label="Next month"
+            data-testid="button-next-month"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </Button>
+        </div>
+
+        {currentMonthExpense ? (
+          <div className="p-4 sm:p-6">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Balance</p>
+                <p
+                  className={cn(
+                    "num truncate text-[32px] font-extrabold leading-tight tracking-tight sm:text-4xl",
+                    balance >= 0 ? "text-foreground" : "text-warning"
                   )}
-                  <span className="text-muted-foreground">Balance: {formatCurrency(balance)}</span>
-                </div>
+                >
+                  {formatCurrency(balance)}
+                </p>
+              </div>
+              {totalIncome > 0 && (
+                <p className="text-xs text-muted-foreground sm:text-right">
+                  <span className="font-semibold text-foreground">{spentPct}%</span> of income spent
+                </p>
               )}
             </div>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => handleMonthChange("next")}
-              data-testid="button-next-month"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
 
-      {/* Monthly Stats Cards */}
-      {currentMonthExpense && (
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card className="border-green-200 dark:border-green-900">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Total Income</p>
-                  <p className="text-2xl font-bold text-green-600 dark:text-green-400">{formatCurrency(totalIncome)}</p>
-                  {monthlyEarnings > 0 && (
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Salary {formatCurrency(salaryCredited)} + Earnings {formatCurrency(monthlyEarnings)}
-                    </p>
+            {totalIncome > 0 && (
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn(
+                    "h-full rounded-full transition-[width] duration-700 ease-spring",
+                    spentPct >= 90 ? "bg-destructive" : spentPct >= 70 ? "bg-warning" : "bg-success"
                   )}
-                </div>
-                <TrendingUp className="h-8 w-8 text-green-500 opacity-60" />
+                  style={{ width: `${spentPct}%` }}
+                />
               </div>
-            </CardContent>
-          </Card>
+            )}
 
-          <Card className="border-red-200 dark:border-red-900">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Total Expenses</p>
-                  <p className="text-2xl font-bold text-red-600 dark:text-red-400">{formatCurrency(monthlyTotal)}</p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <div className="min-w-0 rounded-2xl border bg-success/5 p-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
+                    <TrendingUp className="h-4 w-4" />
+                  </span>
+                  <span className="truncate text-xs font-semibold text-muted-foreground">Total Income</span>
                 </div>
-                <TrendingDown className="h-8 w-8 text-red-500 opacity-60" />
+                <p className="num mt-2 truncate text-lg font-bold text-success sm:text-xl">{formatCurrency(totalIncome)}</p>
+                <p className="num mt-0.5 truncate text-[11px] text-muted-foreground">
+                  Salary {formatCurrency(salaryCredited)}
+                  {monthlyEarnings > 0 && <> + {formatCurrency(monthlyEarnings)}</>}
+                </p>
               </div>
-            </CardContent>
-          </Card>
-
-          <Card className={balance >= 0 ? "border-blue-200 dark:border-blue-900" : "border-orange-200 dark:border-orange-900"}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Balance</p>
-                  <p className={cn("text-2xl font-bold", balance >= 0 ? "text-blue-600 dark:text-blue-400" : "text-orange-600 dark:text-orange-400")}>
-                    {formatCurrency(balance)}
-                  </p>
+              <div className="min-w-0 rounded-2xl border bg-destructive/5 p-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-destructive/15 text-destructive">
+                    <TrendingDown className="h-4 w-4" />
+                  </span>
+                  <span className="truncate text-xs font-semibold text-muted-foreground">Total Expenses</span>
                 </div>
-                <Wallet className={cn("h-8 w-8 opacity-60", balance >= 0 ? "text-blue-500" : "text-orange-500")} />
+                <p className="num mt-2 truncate text-lg font-bold text-destructive sm:text-xl">{formatCurrency(monthlyTotal)}</p>
+                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                  {sortedDays.length} day{sortedDays.length === 1 ? "" : "s"} recorded
+                </p>
               </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+            </div>
+          </div>
+        ) : (
+          <div className="px-4 py-5 text-center text-sm text-muted-foreground">
+            Nothing recorded for this month yet.
+          </div>
+        )}
+      </Card>
 
       {/* Balance Distribution */}
       {currentMonthExpense && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>Balance Distribution</CardTitle>
-                <CardDescription>Total Balance: {formatCurrency(balance)}</CardDescription>
-              </div>
-              <Dialog open={isBalanceDistributionDialogOpen} onOpenChange={setIsBalanceDistributionDialogOpen}>
-                <DialogTrigger asChild>
-                  <Button variant="outline" size="sm">
-                    <Plus className="h-4 w-4 mr-2" />
-                    Distribute Balance
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>Distribute Balance</DialogTitle>
-                    <DialogDescription>
-                      Divide the balance ({formatCurrency(balance)}) across SBI, KGB, and Cash. The sum must equal the total balance.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const formData = new FormData(e.currentTarget);
-                      const sbi = parseFloat(formData.get("sbi") as string) || 0;
-                      const kgb = parseFloat(formData.get("kgb") as string) || 0;
-                      const cash = parseFloat(formData.get("cash") as string) || 0;
-                      const total = sbi + kgb + cash;
-
-                      if (Math.abs(total - balance) > 0.01) {
-                        toast({
-                          title: "Invalid distribution",
-                          description: `Sum (${formatCurrency(total)}) must equal balance (${formatCurrency(balance)})`,
-                          variant: "destructive",
-                        });
-                        return;
-                      }
-
-                      updateBalanceDistributionMutation.mutate({
-                        month: selectedMonth,
-                        balanceSBI: sbi,
-                        balanceKGB: kgb,
-                        balanceCash: cash,
-                      });
-                    }}
-                    className="space-y-4"
-                  >
-                    <div className="space-y-2">
-                      <Label htmlFor="sbi">SBI Amount</Label>
-                      <Input id="sbi" name="sbi" type="number" placeholder="Enter SBI amount" defaultValue={balanceSBI} step="0.01" min="0" />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="kgb">KGB Amount</Label>
-                      <Input id="kgb" name="kgb" type="number" placeholder="Enter KGB amount" defaultValue={balanceKGB} step="0.01" min="0" />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="cash">Cash Amount</Label>
-                      <Input id="cash" name="cash" type="number" placeholder="Enter Cash amount" defaultValue={balanceCash} step="0.01" min="0" />
-                    </div>
-                    <div className="flex justify-end gap-3">
-                      <Button type="button" variant="outline" onClick={() => setIsBalanceDistributionDialogOpen(false)}>
-                        Cancel
-                      </Button>
-                      <Button type="submit" disabled={updateBalanceDistributionMutation.isPending}>
-                        {updateBalanceDistributionMutation.isPending ? <LoadingSpinner size="sm" /> : "Update Distribution"}
-                      </Button>
-                    </div>
-                  </form>
-                </DialogContent>
-              </Dialog>
+        <SectionCard
+          title="Balance Distribution"
+          description={`Total Balance: ${formatCurrency(balance)}`}
+          icon={PieChart}
+          iconTone="bg-info/10 text-info"
+          action={
+            <Button
+              variant="soft"
+              size="sm"
+              onClick={() => {
+                setDistPreview(null);
+                setIsBalanceDistributionDialogOpen(true);
+              }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span className="hidden xs:inline">Distribute</span>
+              <span className="xs:hidden">Edit</span>
+            </Button>
+          }
+        >
+          {distributed > 0 && (
+            <div className="mb-4 flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
+              {sources.map((s) =>
+                s.value > 0 ? (
+                  <div
+                    key={s.label}
+                    className={cn("h-full first:rounded-l-full last:rounded-r-full", s.bar)}
+                    style={{ width: `${(s.value / distributed) * 100}%` }}
+                  />
+                ) : null
+              )}
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 md:grid-cols-3">
-              {[
-                { label: "SBI", value: balanceSBI },
-                { label: "KGB", value: balanceKGB },
-                { label: "Cash", value: balanceCash },
-              ].map(({ label, value }) => (
-                <div key={label} className="p-4 rounded-lg border bg-card">
-                  <p className="text-sm text-muted-foreground">{label}</p>
-                  <p className="text-2xl font-bold">{formatCurrency(value)}</p>
+          )}
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+            {sources.map(({ label, value, icon: Icon, chip }) => (
+              <div key={label} className="min-w-0 rounded-2xl border bg-card p-3 sm:p-4">
+                <div className="flex items-center gap-1.5">
+                  <span className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-md sm:h-7 sm:w-7 sm:rounded-lg", chip)}>
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="truncate text-xs font-semibold text-muted-foreground">{label}</span>
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+                <p className="num mt-2 truncate text-sm font-bold xs:text-base sm:text-xl">{formatCurrency(value)}</p>
+              </div>
+            ))}
+          </div>
+        </SectionCard>
       )}
 
       {/* Daily Entries List */}
       {monthNotFound || !currentMonthExpense || sortedDays.length === 0 ? (
         <Card>
-          <CardContent className="p-0">
-            <EmptyState
-              icon={Wallet}
-              title={monthNotFound ? "Month not created yet" : "No entries for this month"}
-              description={
-                monthNotFound
-                  ? "Create this month by adding your first entry."
-                  : "Start tracking by adding your first expense or earning."
-              }
-              actionLabel="Add First Entry"
-              onAction={() => setIsDayDialogOpen(true)}
-            />
-          </CardContent>
+          <EmptyState
+            icon={Wallet}
+            title={monthNotFound ? "Month not created yet" : "No entries for this month"}
+            description={
+              monthNotFound
+                ? "Create this month by adding your first entry."
+                : "Start tracking by adding your first expense or earning."
+            }
+            actionLabel="Add First Entry"
+            onAction={openAddDialog}
+          />
         </Card>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>{formatMonthName(selectedMonth)} Entries</CardTitle>
-            <CardDescription>
-              Expenses: {formatCurrency(monthlyTotal)} | Earnings: {formatCurrency(monthlyEarnings)} | Balance: {formatCurrency(balance)}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              {sortedDays.map((day) => {
-                const dayExpenses = day.items.filter((i) => (i as any).type !== "earning");
-                const dayEarningItems = day.items.filter((i) => (i as any).type === "earning");
-                const dayEarningsTotal = day.dayEarnings ?? 0;
+        <section className="space-y-3">
+          <div className="flex min-w-0 items-end justify-between gap-3 px-1">
+            <div className="min-w-0">
+              <h2 className="truncate text-[15px] font-bold sm:text-base">{formatMonthName(selectedMonth)} Entries</h2>
+              <p className="num truncate text-xs text-muted-foreground">
+                Expenses {formatCurrency(monthlyTotal)} · Earnings {formatCurrency(monthlyEarnings)}
+              </p>
+            </div>
+          </div>
+
+          {sortedDays.map((day) => {
+            const dayEarningsTotal = day.dayEarnings ?? 0;
+            const d = parse(day.date, "yyyy-MM-dd", new Date());
+
+            return (
+              <Card key={day.date} className="overflow-hidden" data-testid={`expense-day-${day.date}`}>
+                {/* Day Header */}
+                <div className="flex min-w-0 items-center gap-3 p-3.5 sm:p-4">
+                  <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-2xl bg-primary/10 leading-none text-primary">
+                    <span className="text-lg font-extrabold">{format(d, "d")}</span>
+                    <span className="mt-0.5 text-[10px] font-bold uppercase">{format(d, "EEE")}</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold sm:text-[15px]">{format(d, "EEEE, MMMM d, yyyy")}</p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      {day.dayTotal > 0 && (
+                        <span className="num text-[13px] font-bold text-destructive">-{formatCurrency(day.dayTotal)}</span>
+                      )}
+                      {dayEarningsTotal > 0 && (
+                        <span className="num text-[13px] font-bold text-success">+{formatCurrency(dayEarningsTotal)}</span>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {day.items.length} item{day.items.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => handleEditDay(day.date, day.items)}
+                      aria-label="Edit or add items"
+                      data-testid={`button-edit-day-${day.date}`}
+                    >
+                      <Pencil />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => setDeleteDayConfirm({ open: true, date: day.date })}
+                      aria-label="Delete day"
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      data-testid={`button-delete-day-${day.date}`}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Items */}
+                <ul className="divide-y border-t">
+                  {day.items.map((item, idx) => {
+                    const itemId = (item as any)._id?.toString() || idx.toString();
+                    const isEarning = (item as any).type === "earning";
+                    return (
+                      <li key={itemId} className="flex min-w-0 items-center gap-3 py-2.5 pl-4 pr-2 sm:pl-5">
+                        <span
+                          className={cn(
+                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
+                            isEarning ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"
+                          )}
+                        >
+                          {isEarning ? <ArrowDownLeft className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-sm">{item.purpose}</span>
+                        <span
+                          className={cn(
+                            "num shrink-0 text-sm font-semibold",
+                            isEarning ? "text-success" : "text-foreground"
+                          )}
+                        >
+                          {isEarning ? "+" : ""}
+                          {formatCurrency(item.amount)}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => setDeleteItemConfirm({ open: true, date: day.date, itemId })}
+                          aria-label={`Delete ${item.purpose}`}
+                          data-testid={`button-delete-item-${day.date}-${idx}`}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Floating Action Button — always reachable regardless of scroll position */}
+      <Fab onClick={openAddDialog} label="Add new expense entry" always data-testid="fab-add-expense" />
+
+      {/* Set Salary Dialog */}
+      <Dialog open={isSalaryDialogOpen} onOpenChange={setIsSalaryDialogOpen}>
+        <DialogContent key={selectedMonth} className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Set Monthly Salary</DialogTitle>
+            <DialogDescription>
+              Enter your salary for {formatMonthName(selectedMonth)}
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const formData = new FormData(e.currentTarget);
+              const salary = parseFloat(formData.get("salary") as string);
+              if (!isNaN(salary) && salary >= 0) {
+                updateSalaryMutation.mutate({ month: selectedMonth, salaryCredited: salary });
+              }
+            }}
+            className="space-y-4"
+          >
+            <FormField label="Salary Amount" htmlFor="salary">
+              <MoneyInput
+                id="salary"
+                name="salary"
+                placeholder="Enter salary amount"
+                defaultValue={salaryCredited || 0}
+                data-testid="input-salary"
+                autoFocus
+              />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsSalaryDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateSalaryMutation.isPending} data-testid="button-submit-salary">
+                {updateSalaryMutation.isPending ? <LoadingSpinner size="sm" /> : "Update Salary"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Balance Distribution Dialog */}
+      <Dialog open={isBalanceDistributionDialogOpen} onOpenChange={setIsBalanceDistributionDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Distribute Balance</DialogTitle>
+            <DialogDescription>
+              Divide the balance ({formatCurrency(balance)}) across SBI, KGB, and Cash. The sum must equal the total balance.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onChange={(e) => {
+              const fd = new FormData(e.currentTarget);
+              const sum =
+                (parseFloat(fd.get("sbi") as string) || 0) +
+                (parseFloat(fd.get("kgb") as string) || 0) +
+                (parseFloat(fd.get("cash") as string) || 0);
+              setDistPreview(sum);
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const formData = new FormData(e.currentTarget);
+              const sbi = parseFloat(formData.get("sbi") as string) || 0;
+              const kgb = parseFloat(formData.get("kgb") as string) || 0;
+              const cash = parseFloat(formData.get("cash") as string) || 0;
+              const total = sbi + kgb + cash;
+
+              if (Math.abs(total - balance) > 0.01) {
+                toast({
+                  title: "Invalid distribution",
+                  description: `Sum (${formatCurrency(total)}) must equal balance (${formatCurrency(balance)})`,
+                  variant: "destructive",
+                });
+                return;
+              }
+
+              updateBalanceDistributionMutation.mutate({
+                month: selectedMonth,
+                balanceSBI: sbi,
+                balanceKGB: kgb,
+                balanceCash: cash,
+              });
+            }}
+            className="space-y-4"
+          >
+            <FormField label="SBI Amount" htmlFor="sbi">
+              <MoneyInput id="sbi" name="sbi" placeholder="Enter SBI amount" defaultValue={balanceSBI} min="0" />
+            </FormField>
+            <FormField label="KGB Amount" htmlFor="kgb">
+              <MoneyInput id="kgb" name="kgb" placeholder="Enter KGB amount" defaultValue={balanceKGB} min="0" />
+            </FormField>
+            <FormField label="Cash Amount" htmlFor="cash">
+              <MoneyInput id="cash" name="cash" placeholder="Enter Cash amount" defaultValue={balanceCash} min="0" />
+            </FormField>
+
+            {(() => {
+              const allocated = distPreview ?? distributed;
+              const remaining = balance - allocated;
+              const ok = Math.abs(remaining) <= 0.01;
+              return (
+                <div
+                  className={cn(
+                    "flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm",
+                    ok ? "border-success/30 bg-success/5" : "border-warning/30 bg-warning/5"
+                  )}
+                >
+                  <span className="text-muted-foreground">
+                    Allocated <span className="num font-semibold text-foreground">{formatCurrency(allocated)}</span>
+                  </span>
+                  <span className={cn("num font-semibold", ok ? "text-success" : "text-warning")}>
+                    {ok ? "Balanced" : `${remaining > 0 ? "Left" : "Over"} ${formatCurrency(Math.abs(remaining))}`}
+                  </span>
+                </div>
+              );
+            })()}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsBalanceDistributionDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateBalanceDistributionMutation.isPending}>
+                {updateBalanceDistributionMutation.isPending ? <LoadingSpinner size="sm" /> : "Update Distribution"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Expense / Earning Dialog */}
+      <Dialog open={isDayDialogOpen} onOpenChange={(open) => !open && handleCloseDayDialog()}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add Daily Entry</DialogTitle>
+            <DialogDescription>
+              Add expenses or earnings for a specific day in {formatMonthName(selectedMonth)}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(handleSubmitDay)} className="space-y-5">
+            {/* Date Picker */}
+            <FormField label="Date">
+              <Popover open={isDatePickerOpen} onOpenChange={setIsDatePickerOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={cn(
+                      "w-full justify-start rounded-xl px-3.5 text-left font-medium",
+                      !selectedDate && "text-muted-foreground"
+                    )}
+                    data-testid="button-select-date"
+                  >
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    {selectedDate ? format(selectedDate, "PPP") : "Pick a date"}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <CalendarComponent
+                    mode="single"
+                    selected={selectedDate}
+                    defaultMonth={selectedDate ?? monthStart}
+                    startMonth={monthStart}
+                    endMonth={monthStart}
+                    onSelect={(date) => {
+                      if (date) {
+                        form.setValue("date", date);
+                        setIsDatePickerOpen(false);
+                      }
+                    }}
+                    autoFocus
+                    disabled={(date) => date < monthStart || date > monthEnd}
+                  />
+                </PopoverContent>
+              </Popover>
+            </FormField>
+
+            {/* Items */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-foreground/85">Items</span>
+                <span className="text-xs text-muted-foreground">{fields.length} item{fields.length === 1 ? "" : "s"}</span>
+              </div>
+
+              {fields.map((field, index) => {
+                const itemType = form.watch(`items.${index}.type`);
+                const isEarning = itemType === "earning";
 
                 return (
                   <div
-                    key={day.date}
-                    className="p-4 rounded-lg border bg-card"
-                    data-testid={`expense-day-${day.date}`}
+                    key={field.id}
+                    className={cn(
+                      "min-w-0 space-y-3 rounded-2xl border p-3 transition-colors sm:p-3.5",
+                      isEarning ? "border-success/30 bg-success/5" : "border-destructive/25 bg-destructive/5"
+                    )}
                   >
-                    {/* Day Header */}
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <span className="font-medium">
-                          {format(parse(day.date, "yyyy-MM-dd", new Date()), "EEEE, MMMM d, yyyy")}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <div className="text-right">
-                          {day.dayTotal > 0 && (
-                            <span className="text-sm font-mono font-bold text-red-600 dark:text-red-400 block">
-                              -{formatCurrency(day.dayTotal)}
-                            </span>
+                    <div className="flex items-center gap-2">
+                      {/* Type Toggle */}
+                      <div className="flex h-9 flex-1 items-center gap-1 rounded-xl bg-card p-1 shadow-xs xs:flex-none">
+                        <button
+                          type="button"
+                          onClick={() => form.setValue(`items.${index}.type`, "expense")}
+                          className={cn(
+                            "flex h-full flex-1 items-center justify-center gap-1 rounded-lg px-3 text-xs font-semibold transition-all",
+                            !isEarning ? "bg-destructive text-destructive-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                           )}
-                          {dayEarningsTotal > 0 && (
-                            <span className="text-sm font-mono font-bold text-green-600 dark:text-green-400 block">
-                              +{formatCurrency(dayEarningsTotal)}
-                            </span>
+                          title="Mark as Expense"
+                          aria-pressed={!isEarning}
+                        >
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                          Expense
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => form.setValue(`items.${index}.type`, "earning")}
+                          className={cn(
+                            "flex h-full flex-1 items-center justify-center gap-1 rounded-lg px-3 text-xs font-semibold transition-all",
+                            isEarning ? "bg-success text-success-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                           )}
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleEditDay(day.date, day.items)}
-                          data-testid={`button-edit-day-${day.date}`}
+                          title="Mark as Earning"
+                          aria-pressed={isEarning}
                         >
-                          <Plus className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeleteDayConfirm({ open: true, date: day.date })}
-                          data-testid={`button-delete-day-${day.date}`}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
+                          <ArrowDownLeft className="h-3.5 w-3.5" />
+                          Earning
+                        </button>
                       </div>
+                      <span className="hidden flex-1 xs:block" />
+                      {fields.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => remove(index)}
+                          aria-label="Remove item"
+                          data-testid={`button-remove-${index}`}
+                        >
+                          <Trash2 />
+                        </Button>
+                      )}
                     </div>
 
-                    {/* Items */}
-                    <div className="space-y-2">
-                      {day.items.map((item, idx) => {
-                        const itemId = (item as any)._id?.toString() || idx.toString();
-                        const isEarning = (item as any).type === "earning";
-                        return (
-                          <div
-                            key={itemId}
-                            className={cn(
-                              "flex items-center justify-between p-2 rounded-md",
-                              isEarning
-                                ? "bg-green-50 dark:bg-green-950/30"
-                                : "bg-red-50 dark:bg-red-950/30"
-                            )}
-                          >
-                            <div className="flex items-center gap-2">
-                              {isEarning ? (
-                                <ArrowUpCircle className="h-3.5 w-3.5 text-green-600 dark:text-green-400 shrink-0" />
-                              ) : (
-                                <ArrowDownCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400 shrink-0" />
-                              )}
-                              <span className={cn("text-sm", isEarning ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300")}>
-                                {item.purpose}: {formatCurrency(item.amount)}
-                              </span>
-                            </div>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-6 w-6"
-                              onClick={() => setDeleteItemConfirm({ open: true, date: day.date, itemId })}
-                              data-testid={`button-delete-item-${day.date}-${idx}`}
-                            >
-                              <Trash2 className="h-3 w-3 text-destructive" />
-                            </Button>
-                          </div>
-                        );
-                      })}
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_7.5rem] gap-2 sm:grid-cols-[minmax(0,1fr)_10rem] sm:gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <Input
+                          placeholder={isEarning ? "Source (e.g., Freelance)" : "Purpose (e.g., Food)"}
+                          aria-invalid={!!form.formState.errors.items?.[index]?.purpose}
+                          {...form.register(`items.${index}.purpose`)}
+                          data-testid={`input-purpose-${index}`}
+                        />
+                        {form.formState.errors.items?.[index]?.purpose && (
+                          <p className="text-xs font-medium text-destructive">
+                            {form.formState.errors.items[index]?.purpose?.message}
+                          </p>
+                        )}
+                      </div>
+                      <MoneyInput
+                        placeholder="0"
+                        {...form.register(`items.${index}.amount`, { valueAsNumber: true })}
+                        data-testid={`input-amount-${index}`}
+                      />
                     </div>
                   </div>
                 );
               })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
-      {/* Floating Action Button — always reachable regardless of scroll position */}
-      <button
-        onClick={() => setIsDayDialogOpen(true)}
-        className="fixed bottom-20 right-4 z-50 flex items-center justify-center w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90 active:scale-95 transition-all duration-150 sm:bottom-6"
-        aria-label="Add new expense entry"
-        data-testid="fab-add-expense"
-      >
-        <Plus className="h-6 w-6" />
-      </button>
+              <button
+                type="button"
+                onClick={() => append({ purpose: "", amount: 0, type: "expense" })}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed text-sm font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary active:scale-[0.99]"
+                data-testid="button-add-item"
+              >
+                <Plus className="h-4 w-4" />
+                Add Item
+              </button>
+            </div>
+
+            {/* Summary */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="min-w-0 rounded-2xl bg-destructive/10 p-3">
+                <span className="flex items-center gap-1 text-xs font-semibold text-destructive">
+                  <TrendingDown className="h-3.5 w-3.5" />
+                  Expenses
+                </span>
+                <span className="num mt-1 block truncate text-base font-bold text-destructive">
+                  {formatCurrency(formExpenseTotal)}
+                </span>
+              </div>
+              <div className="min-w-0 rounded-2xl bg-success/10 p-3">
+                <span className="flex items-center gap-1 text-xs font-semibold text-success">
+                  <TrendingUp className="h-3.5 w-3.5" />
+                  Earnings
+                </span>
+                <span className="num mt-1 block truncate text-base font-bold text-success">
+                  {formatCurrency(formEarningsTotal)}
+                </span>
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={handleCloseDayDialog}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSaving} data-testid="button-submit-expense">
+                {isSaving ? <LoadingSpinner size="sm" /> : "Save Entry"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmationModal
         open={deleteDayConfirm.open}
@@ -876,6 +975,6 @@ export default function ExpensesPage() {
         description="Are you sure you want to delete this item? This action cannot be undone."
         isLoading={deleteItemMutation.isPending}
       />
-    </div>
+    </PageContainer>
   );
 }

@@ -5,18 +5,31 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { FormField } from "@/components/FormField";
 import type { AuthResponse } from "@shared/schema";
-import { Wallet, Shield, TrendingUp, Target } from "lucide-react";
+import {
+  Wallet,
+  Shield,
+  TrendingUp,
+  Target,
+  Phone,
+  Lock,
+  User,
+  Mail,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 
 const loginSchema = z.object({
   phone: z.string().min(10, "Phone must be at least 10 digits"),
@@ -37,11 +50,42 @@ const signupSchema = z.object({
 type LoginFormData = z.infer<typeof loginSchema>;
 type SignupFormData = z.infer<typeof signupSchema>;
 
+/** Input with a leading icon and optional password visibility toggle. */
+function IconInput({
+  icon: Icon,
+  isPassword,
+  className,
+  ...props
+}: React.ComponentProps<typeof Input> & { icon: LucideIcon; isPassword?: boolean }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative min-w-0">
+      <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted-foreground" />
+      <Input
+        {...props}
+        type={isPassword ? (show ? "text" : "password") : props.type}
+        className={cn("h-12 pl-11 sm:h-11", isPassword && "pr-12", className)}
+      />
+      {isPassword && (
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          aria-label={show ? "Hide password" : "Show password"}
+          className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          {show ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function AuthPage() {
   const router = useRouter();
   const { login } = useAuth();
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
+  const [tab, setTab] = useState("login");
 
   const loginForm = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -97,190 +141,206 @@ export default function AuthPage() {
     { icon: Shield, title: "Secure & Private", description: "Your data is protected and private" },
   ];
 
+  const le = loginForm.formState.errors;
+  const se = signupForm.formState.errors;
+
   return (
-    <div className="min-h-screen bg-background">
-      <div className="absolute top-4 right-4">
-        <ThemeToggle />
-      </div>
-      
-      <div className="grid lg:grid-cols-2 min-h-screen">
-        <div className="hidden lg:flex flex-col justify-center p-12 bg-sidebar">
-          <div className="max-w-md">
-            <div className="flex items-center gap-3 mb-8">
-              <img
-                src="/logo.png"
-                alt="FinTrack logo"
-                className="h-12 w-12 rounded-xl object-contain"
-              />
-              <div>
-                <h1 className="text-2xl font-bold text-sidebar-foreground">FinTrack</h1>
-                <p className="text-sm text-muted-foreground">Personal Finance Manager</p>
-              </div>
-            </div>
-            
-            <h2 className="text-3xl font-bold text-sidebar-foreground mb-4">
-              Take Control of Your Finances
-            </h2>
-            <p className="text-muted-foreground mb-8">
-              Track expenses, manage EMIs, set goals, and keep your finances organized all in one place.
-            </p>
-            
-            <div className="grid gap-4">
-              {features.map((feature) => (
-                <div key={feature.title} className="flex items-start gap-3 p-4 rounded-lg bg-sidebar-accent/50">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                    <feature.icon className="h-5 w-5 text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="font-medium text-sidebar-foreground">{feature.title}</h3>
-                    <p className="text-sm text-muted-foreground">{feature.description}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+    <div className="relative min-h-dvh bg-background lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      {/* Brand panel (desktop) */}
+      <aside className="brand-gradient relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col lg:justify-between">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full border-[48px] border-white/10" />
+        <div className="pointer-events-none absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
+
+        <div className="relative flex items-center gap-3">
+          <img src="/logo.png" alt="FinTrack logo" className="h-12 w-12 rounded-2xl bg-white object-contain p-1.5 shadow-lg" />
+          <div>
+            <p className="text-xl font-bold">FinTrack</p>
+            <p className="text-sm text-white/75">Personal Finance Manager</p>
           </div>
         </div>
 
-        <div className="flex items-center justify-center p-8">
-          <Card className="w-full max-w-md border-0 shadow-none lg:border lg:shadow-sm">
-            <CardHeader className="text-center lg:hidden">
-              <div className="flex items-center justify-center gap-2 mb-4">
-                <img
-                  src="/logo.png"
-                  alt="FinTrack logo"
-                  className="h-10 w-10 rounded-lg object-contain"
-                />
-                <span className="text-xl font-bold">FinTrack</span>
+        <div className="relative max-w-lg">
+          <h2 className="text-4xl font-extrabold leading-[1.1] tracking-tight xl:text-5xl">
+            Take control of your finances
+          </h2>
+          <p className="mt-4 text-lg text-white/80">
+            Track expenses, manage EMIs, set goals, and keep your finances organized all in one place.
+          </p>
+          <div className="mt-10 grid grid-cols-2 gap-3">
+            {features.map((feature) => (
+              <div key={feature.title} className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
+                <feature.icon className="h-5 w-5" />
+                <h3 className="mt-3 text-sm font-semibold">{feature.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-white/75">{feature.description}</p>
               </div>
-            </CardHeader>
-            
-            <Tabs defaultValue="login" className="w-full">
-              <TabsList className="grid w-full grid-cols-2 mx-6" style={{ width: 'calc(100% - 48px)' }}>
+            ))}
+          </div>
+        </div>
+
+        <p className="relative text-xs text-white/60">© {new Date().getFullYear()} FinTrack</p>
+      </aside>
+
+      {/* Form side */}
+      <main className="relative flex min-h-dvh flex-col">
+        {/* Mobile hero */}
+        <div className="brand-gradient relative overflow-hidden px-6 pb-20 pt-[calc(1.5rem+env(safe-area-inset-top))] text-white lg:hidden">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full border-[32px] border-white/10" />
+          <div className="relative flex items-center gap-3">
+            <img src="/logo.png" alt="FinTrack logo" className="h-11 w-11 rounded-2xl bg-white object-contain p-1 shadow-lg" />
+            <span className="text-xl font-bold">FinTrack</span>
+          </div>
+          <h1 className="relative mt-8 text-[28px] font-extrabold leading-tight tracking-tight">
+            Take control of
+            <br />
+            your finances
+          </h1>
+          <p className="relative mt-2 text-sm text-white/80">Expenses, EMIs, goals — all in one place.</p>
+        </div>
+
+        <div className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-10 lg:right-6 lg:top-6">
+          <ThemeToggle className="text-white hover:bg-white/15 hover:text-white lg:text-muted-foreground lg:hover:bg-accent lg:hover:text-foreground" />
+        </div>
+
+        <div className="relative -mt-12 flex flex-1 items-start justify-center px-4 pb-10 sm:px-6 lg:mt-0 lg:items-center lg:p-12">
+          <div className="w-full max-w-md rounded-3xl border bg-card p-5 shadow-xl sm:p-8 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+            <Tabs value={tab} onValueChange={setTab} className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="login" data-testid="tab-login">Login</TabsTrigger>
                 <TabsTrigger value="signup" data-testid="tab-signup">Sign Up</TabsTrigger>
               </TabsList>
-              
-              <TabsContent value="login">
-                <CardHeader>
-                  <CardTitle>Welcome back</CardTitle>
-                  <CardDescription>Enter your phone and password to login</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <form onSubmit={loginForm.handleSubmit(handleLogin)} className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="login-phone">Phone Number</Label>
-                      <Input
-                        id="login-phone"
-                        type="tel"
-                        placeholder="Enter your phone number"
-                        {...loginForm.register("phone")}
-                        data-testid="input-login-phone"
-                      />
-                      {loginForm.formState.errors.phone && (
-                        <p className="text-sm text-destructive">{loginForm.formState.errors.phone.message}</p>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="login-password">Password</Label>
-                      <Input
-                        id="login-password"
-                        type="password"
-                        placeholder="Enter your password"
-                        {...loginForm.register("password")}
-                        data-testid="input-login-password"
-                      />
-                      {loginForm.formState.errors.password && (
-                        <p className="text-sm text-destructive">{loginForm.formState.errors.password.message}</p>
-                      )}
-                    </div>
-                    <Button type="submit" className="w-full" disabled={isLoading} data-testid="button-login">
-                      {isLoading ? <LoadingSpinner size="sm" /> : "Login"}
-                    </Button>
-                  </form>
-                </CardContent>
+
+              <TabsContent value="login" className="mt-6">
+                <div className="mb-6">
+                  <h2 className="text-2xl font-extrabold tracking-tight">Welcome back</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">Enter your phone and password to login</p>
+                </div>
+                <form onSubmit={loginForm.handleSubmit(handleLogin)} className="space-y-4" noValidate>
+                  <FormField label="Phone Number" htmlFor="login-phone" error={le.phone?.message}>
+                    <IconInput
+                      icon={Phone}
+                      id="login-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="Enter your phone number"
+                      aria-invalid={!!le.phone}
+                      {...loginForm.register("phone")}
+                      data-testid="input-login-phone"
+                    />
+                  </FormField>
+                  <FormField label="Password" htmlFor="login-password" error={le.password?.message}>
+                    <IconInput
+                      icon={Lock}
+                      isPassword
+                      id="login-password"
+                      autoComplete="current-password"
+                      placeholder="Enter your password"
+                      aria-invalid={!!le.password}
+                      {...loginForm.register("password")}
+                      data-testid="input-login-password"
+                    />
+                  </FormField>
+                  <Button type="submit" size="lg" className="mt-2 w-full" disabled={isLoading} data-testid="button-login">
+                    {isLoading ? <LoadingSpinner size="sm" /> : (
+                      <>
+                        Login
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </Button>
+                  <p className="pt-2 text-center text-sm text-muted-foreground">
+                    New to FinTrack?{" "}
+                    <button type="button" onClick={() => setTab("signup")} className="font-semibold text-primary hover:underline">
+                      Create an account
+                    </button>
+                  </p>
+                </form>
               </TabsContent>
-              
-              <TabsContent value="signup">
-                <CardHeader>
-                  <CardTitle>Create an account</CardTitle>
-                  <CardDescription>Enter your details to get started</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <form onSubmit={signupForm.handleSubmit(handleSignup)} className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="signup-name">Full Name</Label>
-                      <Input
-                        id="signup-name"
-                        placeholder="Enter your full name"
-                        {...signupForm.register("name")}
-                        data-testid="input-signup-name"
-                      />
-                      {signupForm.formState.errors.name && (
-                        <p className="text-sm text-destructive">{signupForm.formState.errors.name.message}</p>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="signup-email">Email</Label>
-                      <Input
-                        id="signup-email"
-                        type="email"
-                        placeholder="Enter your email"
-                        {...signupForm.register("email")}
-                        data-testid="input-signup-email"
-                      />
-                      {signupForm.formState.errors.email && (
-                        <p className="text-sm text-destructive">{signupForm.formState.errors.email.message}</p>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="signup-phone">Phone Number</Label>
-                      <Input
-                        id="signup-phone"
-                        type="tel"
-                        placeholder="Enter your phone number"
-                        {...signupForm.register("phone")}
-                        data-testid="input-signup-phone"
-                      />
-                      {signupForm.formState.errors.phone && (
-                        <p className="text-sm text-destructive">{signupForm.formState.errors.phone.message}</p>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="signup-password">Password</Label>
-                      <Input
+
+              <TabsContent value="signup" className="mt-6">
+                <div className="mb-6">
+                  <h2 className="text-2xl font-extrabold tracking-tight">Create an account</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">Enter your details to get started</p>
+                </div>
+                <form onSubmit={signupForm.handleSubmit(handleSignup)} className="space-y-4" noValidate>
+                  <FormField label="Full Name" htmlFor="signup-name" error={se.name?.message}>
+                    <IconInput
+                      icon={User}
+                      id="signup-name"
+                      autoComplete="name"
+                      placeholder="Enter your full name"
+                      aria-invalid={!!se.name}
+                      {...signupForm.register("name")}
+                      data-testid="input-signup-name"
+                    />
+                  </FormField>
+                  <FormField label="Email" htmlFor="signup-email" error={se.email?.message}>
+                    <IconInput
+                      icon={Mail}
+                      id="signup-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      placeholder="Enter your email"
+                      aria-invalid={!!se.email}
+                      {...signupForm.register("email")}
+                      data-testid="input-signup-email"
+                    />
+                  </FormField>
+                  <FormField label="Phone Number" htmlFor="signup-phone" error={se.phone?.message}>
+                    <IconInput
+                      icon={Phone}
+                      id="signup-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="Enter your phone number"
+                      aria-invalid={!!se.phone}
+                      {...signupForm.register("phone")}
+                      data-testid="input-signup-phone"
+                    />
+                  </FormField>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <FormField label="Password" htmlFor="signup-password" error={se.password?.message}>
+                      <IconInput
+                        icon={Lock}
+                        isPassword
                         id="signup-password"
-                        type="password"
+                        autoComplete="new-password"
                         placeholder="Create a password"
+                        aria-invalid={!!se.password}
                         {...signupForm.register("password")}
                         data-testid="input-signup-password"
                       />
-                      {signupForm.formState.errors.password && (
-                        <p className="text-sm text-destructive">{signupForm.formState.errors.password.message}</p>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="signup-confirm">Confirm Password</Label>
-                      <Input
+                    </FormField>
+                    <FormField label="Confirm Password" htmlFor="signup-confirm" error={se.confirmPassword?.message}>
+                      <IconInput
+                        icon={Lock}
+                        isPassword
                         id="signup-confirm"
-                        type="password"
-                        placeholder="Confirm your password"
+                        autoComplete="new-password"
+                        placeholder="Confirm password"
+                        aria-invalid={!!se.confirmPassword}
                         {...signupForm.register("confirmPassword")}
                         data-testid="input-signup-confirm"
                       />
-                      {signupForm.formState.errors.confirmPassword && (
-                        <p className="text-sm text-destructive">{signupForm.formState.errors.confirmPassword.message}</p>
-                      )}
-                    </div>
-                    <Button type="submit" className="w-full" disabled={isLoading} data-testid="button-signup">
-                      {isLoading ? <LoadingSpinner size="sm" /> : "Create Account"}
-                    </Button>
-                  </form>
-                </CardContent>
+                    </FormField>
+                  </div>
+                  <Button type="submit" size="lg" className="mt-2 w-full" disabled={isLoading} data-testid="button-signup">
+                    {isLoading ? <LoadingSpinner size="sm" /> : "Create Account"}
+                  </Button>
+                  <p className="pt-2 text-center text-sm text-muted-foreground">
+                    Already have an account?{" "}
+                    <button type="button" onClick={() => setTab("login")} className="font-semibold text-primary hover:underline">
+                      Log in
+                    </button>
+                  </p>
+                </form>
               </TabsContent>
             </Tabs>
-          </Card>
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -1,14 +1,14 @@
 "use client";
 
-import { AlertTriangle, LogOut, Lock, Trash2 } from "lucide-react";
+import { LogOut, Lock, Trash2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 type ModalVariant = "delete" | "logout" | "password";
 
@@ -27,8 +27,7 @@ const variantConfig: Record<
   ModalVariant,
   {
     icon: React.ElementType;
-    iconBg: string;
-    iconColor: string;
+    chip: string;
     defaultTitle: string;
     defaultDescription: string;
     defaultConfirmLabel: string;
@@ -37,8 +36,7 @@ const variantConfig: Record<
 > = {
   delete: {
     icon: Trash2,
-    iconBg: "bg-destructive/10",
-    iconColor: "text-destructive",
+    chip: "bg-destructive/10 text-destructive ring-destructive/15",
     defaultTitle: "Delete Item",
     defaultDescription:
       "Are you sure you want to delete this? This action cannot be undone.",
@@ -47,8 +45,7 @@ const variantConfig: Record<
   },
   logout: {
     icon: LogOut,
-    iconBg: "bg-amber-500/10",
-    iconColor: "text-amber-500",
+    chip: "bg-warning/15 text-warning ring-warning/20",
     defaultTitle: "Sign Out",
     defaultDescription:
       "Are you sure you want to sign out? You will need to log in again to access your account.",
@@ -57,8 +54,7 @@ const variantConfig: Record<
   },
   password: {
     icon: Lock,
-    iconBg: "bg-primary/10",
-    iconColor: "text-primary",
+    chip: "bg-primary/10 text-primary ring-primary/15",
     defaultTitle: "Change Password",
     defaultDescription:
       "Are you sure you want to change your password? Make sure you remember your new password.",
@@ -87,37 +83,39 @@ export function ConfirmationModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px]">
-        <DialogHeader className="gap-0">
-          <div className="flex flex-col items-center gap-4 pb-2">
-            <div className={`flex h-16 w-16 items-center justify-center rounded-full ${config.iconBg}`}>
-              <Icon className={`h-8 w-8 ${config.iconColor}`} />
-            </div>
-            <div className="space-y-1.5 text-center">
-              <DialogTitle className="text-xl font-semibold">
-                {title ?? config.defaultTitle}
-              </DialogTitle>
-              <DialogDescription className="text-sm text-muted-foreground leading-relaxed">
-                {description ?? config.defaultDescription}
-              </DialogDescription>
-            </div>
+      <DialogContent className="sm:max-w-[400px]" hideClose>
+        <div className="flex flex-col items-center px-1 pt-2 text-center">
+          <div
+            className={cn(
+              "flex h-16 w-16 items-center justify-center rounded-3xl ring-8",
+              config.chip
+            )}
+          >
+            <Icon className="h-7 w-7" />
           </div>
-        </DialogHeader>
+          <DialogTitle className="mt-5">{title ?? config.defaultTitle}</DialogTitle>
+          <DialogDescription className="mt-2 max-w-xs">
+            {description ?? config.defaultDescription}
+          </DialogDescription>
+        </div>
 
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-center pt-2">
+        <div className="mt-7 flex flex-col-reverse gap-2.5 sm:flex-row">
           <Button
             variant="outline"
+            size="lg"
             onClick={() => onOpenChange(false)}
             disabled={isLoading}
-            className="sm:min-w-[120px]"
+            className="w-full sm:flex-1"
           >
             Cancel
           </Button>
           <Button
             variant={config.confirmVariant}
+            size="lg"
             onClick={handleConfirm}
             disabled={isLoading}
-            className="sm:min-w-[120px]"
+            className="w-full sm:flex-1"
+            data-testid="button-confirm"
           >
             {isLoading ? (
               <span className="flex items-center gap-2">

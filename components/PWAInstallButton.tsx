@@ -9,8 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog";
-import { Download, Share, X } from "lucide-react";
+import { Download, Share, PlusSquare, X } from "lucide-react";
 
 export function PWAInstallButton() {
   const { canInstall, isIOS, isInstalled, promptInstall } = usePWAInstall();
@@ -27,81 +28,90 @@ export function PWAInstallButton() {
     }
   };
 
+  const steps = [
+    {
+      icon: Share,
+      body: (
+        <>
+          Tap the <strong>Share</strong> button in Safari&apos;s toolbar
+        </>
+      ),
+    },
+    {
+      icon: PlusSquare,
+      body: (
+        <>
+          Scroll and choose <strong>Add to Home Screen</strong>
+        </>
+      ),
+    },
+    {
+      icon: Download,
+      body: (
+        <>
+          Tap <strong>Add</strong> in the top-right corner
+        </>
+      ),
+    },
+  ];
+
   return (
     <>
-      <div className="flex items-center gap-1">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleInstallClick}
-          className="flex items-center gap-1.5 text-xs h-8 px-2.5 border-primary/40 text-primary hover:bg-primary/10"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Install App</span>
-          <span className="sm:hidden">Install</span>
-        </Button>
+      <div className="flex items-center rounded-full border border-primary/25 bg-primary/5 pl-1">
         <Button
           variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          size="xs"
+          onClick={handleInstallClick}
+          className="h-8 gap-1.5 rounded-full px-2.5 text-primary hover:bg-primary/10 hover:text-primary"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Install app</span>
+          <span className="sm:hidden">Install</span>
+        </Button>
+        <button
+          type="button"
+          aria-label="Dismiss install prompt"
+          className="flex h-8 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
           onClick={() => setDismissed(true)}
         >
           <X className="h-3.5 w-3.5" />
-        </Button>
+        </button>
       </div>
 
       {/* iOS Installation Guide */}
       <Dialog open={showIOSGuide} onOpenChange={setShowIOSGuide}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Download className="h-5 w-5 text-primary" />
-              Install FinTrack
-            </DialogTitle>
+            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <Download className="h-6 w-6" />
+            </div>
+            <DialogTitle>Install FinTrack</DialogTitle>
             <DialogDescription>
-              Add FinTrack to your home screen for the best experience
+              Add FinTrack to your home screen for a full-screen, app-like experience.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="flex items-start gap-3">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold">
-                1
-              </div>
-              <div className="flex items-center gap-2 text-sm">
-                <span>Tap the</span>
-                <Share className="h-4 w-4 text-primary inline" />
-                <span>
-                  <strong>Share</strong> button in Safari's toolbar
+          <ol className="space-y-3">
+            {steps.map((step, i) => (
+              <li key={i} className="flex items-center gap-3 rounded-2xl border bg-muted/40 p-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+                  {i + 1}
                 </span>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold">
-                2
-              </div>
-              <p className="text-sm">
-                Scroll down and tap{" "}
-                <strong>"Add to Home Screen"</strong>
-              </p>
-            </div>
-            <div className="flex items-start gap-3">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold">
-                3
-              </div>
-              <p className="text-sm">
-                Tap <strong>"Add"</strong> in the top right corner
-              </p>
-            </div>
-          </div>
-          <Button
-            className="w-full mt-2"
-            onClick={() => {
-              setShowIOSGuide(false);
-              setDismissed(true);
-            }}
-          >
-            Got it!
-          </Button>
+                <span className="min-w-0 flex-1 text-sm">{step.body}</span>
+                <step.icon className="h-5 w-5 shrink-0 text-primary" />
+              </li>
+            ))}
+          </ol>
+          <DialogFooter>
+            <Button
+              size="lg"
+              onClick={() => {
+                setShowIOSGuide(false);
+                setDismissed(true);
+              }}
+            >
+              Got it
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

@@ -1,18 +1,31 @@
 "use client";
 
-import { useForm } from "react-hook-form";
+import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
-import { User, Mail, Phone, Save, Lock, Eye, EyeOff } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  User,
+  Mail,
+  Phone,
+  Save,
+  Lock,
+  KeyRound,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  Info,
+  type LucideIcon,
+} from "lucide-react";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Separator } from "@/components/ui/separator";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { ConfirmationModal } from "@/components/ConfirmationModal";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { SectionCard } from "@/components/SectionCard";
+import { FormField } from "@/components/FormField";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
@@ -106,238 +119,210 @@ export default function ProfilePage() {
       .slice(0, 2);
   };
 
+  const errors = form.formState.errors;
+  const pwErrors = changePasswordForm.formState.errors;
+
   return (
     <>
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="max-w-2xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold" data-testid="text-profile-title">Profile</h1>
-          <p className="text-muted-foreground">Manage your account settings</p>
-        </div>
+      <PageContainer className="mx-auto w-full max-w-3xl">
+        <PageHeader
+          title="Profile"
+          description="Manage your account settings"
+          icon={User}
+          iconTone="bg-muted text-foreground"
+          data-testid="text-profile-title"
+        />
 
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-4">
-              <Avatar className="h-16 w-16">
-                <AvatarFallback className="bg-primary/10 text-primary text-xl">
-                  {user?.name ? getInitials(user.name) : "U"}
-                </AvatarFallback>
-              </Avatar>
-              <div>
-                <CardTitle>{user?.name || "User"}</CardTitle>
-                <CardDescription>{user?.email || ""}</CardDescription>
+        {/* Hero */}
+        <Card className="overflow-hidden">
+          <div className="brand-gradient relative h-24 overflow-hidden sm:h-28">
+            <div className="pointer-events-none absolute -right-10 -top-14 h-40 w-40 rounded-full border-[24px] border-white/10" />
+            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-36 w-36 rounded-full bg-white/10 blur-2xl" />
+          </div>
+          <div className="px-4 pb-5 sm:px-6 sm:pb-6">
+            <div className="-mt-10 flex min-w-0 flex-col gap-3 sm:-mt-12 sm:flex-row sm:items-end sm:gap-5">
+              <div className="w-fit shrink-0 rounded-full bg-card p-1 shadow-md">
+                <Avatar className="h-20 w-20 sm:h-24 sm:w-24">
+                  <AvatarFallback className="brand-gradient text-2xl font-extrabold text-white sm:text-3xl">
+                    {user?.name ? getInitials(user.name) : "U"}
+                  </AvatarFallback>
+                </Avatar>
+              </div>
+              <div className="min-w-0 flex-1 sm:pb-1">
+                <h2 className="truncate text-xl font-extrabold leading-tight tracking-tight sm:text-2xl" data-testid="text-profile-name">
+                  {user?.name || "User"}
+                </h2>
+                <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+                  <Mail className="h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">{user?.email || ""}</span>
+                </p>
               </div>
             </div>
-          </CardHeader>
+            {user?.phone && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold">
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="num min-w-0 truncate">{user.phone}</span>
+                </span>
+              </div>
+            )}
+          </div>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Personal Information</CardTitle>
-            <CardDescription>Update your personal details here</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name" className="flex items-center gap-2">
-                    <User className="h-4 w-4 text-muted-foreground" />
-                    Full Name
-                  </Label>
+        <div className="grid min-w-0 gap-4 sm:gap-5 lg:grid-cols-2 lg:items-start">
+          <SectionCard
+            title="Personal information"
+            description="Update your personal details here"
+            icon={User}
+            iconTone="bg-primary/10 text-primary"
+          >
+            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
+              <FormField label="Full Name" htmlFor="name" error={errors.name?.message}>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="name"
+                    className="pl-10"
                     placeholder="Enter your full name"
+                    aria-invalid={!!errors.name}
                     {...form.register("name")}
                     data-testid="input-profile-name"
                   />
-                  {form.formState.errors.name && (
-                    <p className="text-sm text-destructive">{form.formState.errors.name.message}</p>
-                  )}
                 </div>
+              </FormField>
 
-                <div className="space-y-2">
-                  <Label htmlFor="email" className="flex items-center gap-2">
-                    <Mail className="h-4 w-4 text-muted-foreground" />
-                    Email Address
-                  </Label>
+              <FormField label="Email Address" htmlFor="email" error={errors.email?.message}>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="email"
                     type="email"
+                    className="pl-10"
                     placeholder="Enter your email"
+                    aria-invalid={!!errors.email}
                     {...form.register("email")}
                     data-testid="input-profile-email"
                   />
-                  {form.formState.errors.email && (
-                    <p className="text-sm text-destructive">{form.formState.errors.email.message}</p>
-                  )}
                 </div>
+              </FormField>
 
-                <div className="space-y-2">
-                  <Label htmlFor="phone" className="flex items-center gap-2">
-                    <Phone className="h-4 w-4 text-muted-foreground" />
-                    Phone Number
-                  </Label>
+              <FormField label="Phone Number" htmlFor="phone" error={errors.phone?.message}>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="phone"
                     type="tel"
+                    className="pl-10"
                     placeholder="Enter your phone number"
+                    aria-invalid={!!errors.phone}
                     {...form.register("phone")}
                     data-testid="input-profile-phone"
                   />
-                  {form.formState.errors.phone && (
-                    <p className="text-sm text-destructive">{form.formState.errors.phone.message}</p>
-                  )}
                 </div>
-              </div>
+              </FormField>
 
-              <Separator />
-
-              <div className="flex justify-end">
-                <Button type="submit" disabled={updateMutation.isPending} data-testid="button-save-profile">
+              <div className="pt-1 sm:flex sm:justify-end">
+                <Button type="submit" className="w-full sm:w-auto" disabled={updateMutation.isPending} data-testid="button-save-profile">
                   {updateMutation.isPending ? (
                     <LoadingSpinner size="sm" />
                   ) : (
                     <>
-                      <Save className="h-4 w-4 mr-2" />
+                      <Save className="h-4 w-4" />
                       Save Changes
                     </>
                   )}
                 </Button>
               </div>
             </form>
-          </CardContent>
-        </Card>
+          </SectionCard>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Lock className="h-5 w-5 text-muted-foreground" />
-              Change Password
-            </CardTitle>
-            <CardDescription>Update your account password</CardDescription>
-          </CardHeader>
-          <CardContent>
+          <SectionCard
+            title="Security"
+            description="Change your account password"
+            icon={ShieldCheck}
+            iconTone="bg-violet/10 text-violet"
+          >
             <form onSubmit={changePasswordForm.handleSubmit((data) => {
               setPendingPasswordData(data);
               setPasswordChangeConfirmOpen(true);
-            })} className="space-y-6">
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="currentPassword">Current Password</Label>
-                  <div className="relative">
-                    <Input
-                      id="currentPassword"
-                      type={showCurrentPassword ? "text" : "password"}
-                      placeholder="Enter current password"
-                      {...changePasswordForm.register("currentPassword")}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCurrentPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {changePasswordForm.formState.errors.currentPassword && (
-                    <p className="text-sm text-destructive">{changePasswordForm.formState.errors.currentPassword.message}</p>
-                  )}
-                </div>
+            })} className="space-y-4">
+              <PasswordField
+                id="currentPassword"
+                label="Current Password"
+                placeholder="Enter current password"
+                icon={Lock}
+                show={showCurrentPassword}
+                onToggle={() => setShowCurrentPassword((v) => !v)}
+                registration={changePasswordForm.register("currentPassword")}
+                error={pwErrors.currentPassword?.message}
+              />
+              <PasswordField
+                id="newPassword"
+                label="New Password"
+                placeholder="Enter new password"
+                icon={KeyRound}
+                show={showNewPassword}
+                onToggle={() => setShowNewPassword((v) => !v)}
+                registration={changePasswordForm.register("newPassword")}
+                error={pwErrors.newPassword?.message}
+              />
+              <PasswordField
+                id="confirmPassword"
+                label="Confirm New Password"
+                placeholder="Confirm new password"
+                icon={KeyRound}
+                show={showConfirmPassword}
+                onToggle={() => setShowConfirmPassword((v) => !v)}
+                registration={changePasswordForm.register("confirmPassword")}
+                error={pwErrors.confirmPassword?.message}
+              />
 
-                <div className="space-y-2">
-                  <Label htmlFor="newPassword">New Password</Label>
-                  <div className="relative">
-                    <Input
-                      id="newPassword"
-                      type={showNewPassword ? "text" : "password"}
-                      placeholder="Enter new password"
-                      {...changePasswordForm.register("newPassword")}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {changePasswordForm.formState.errors.newPassword && (
-                    <p className="text-sm text-destructive">{changePasswordForm.formState.errors.newPassword.message}</p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="confirmPassword">Confirm New Password</Label>
-                  <div className="relative">
-                    <Input
-                      id="confirmPassword"
-                      type={showConfirmPassword ? "text" : "password"}
-                      placeholder="Confirm new password"
-                      {...changePasswordForm.register("confirmPassword")}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {changePasswordForm.formState.errors.confirmPassword && (
-                    <p className="text-sm text-destructive">{changePasswordForm.formState.errors.confirmPassword.message}</p>
-                  )}
-                </div>
-              </div>
-
-              <Separator />
-
-              <div className="flex justify-end">
-                <Button type="submit" disabled={changePasswordMutation.isPending}>
+              <div className="pt-1 sm:flex sm:justify-end">
+                <Button type="submit" className="w-full sm:w-auto" disabled={changePasswordMutation.isPending}>
                   {changePasswordMutation.isPending ? (
                     <LoadingSpinner size="sm" />
                   ) : (
                     <>
-                      <Lock className="h-4 w-4 mr-2" />
+                      <Lock className="h-4 w-4" />
                       Change Password
                     </>
                   )}
                 </Button>
               </div>
             </form>
-          </CardContent>
-        </Card>
+          </SectionCard>
+        </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Account Information</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between py-3 border-b">
-                <span className="text-sm text-muted-foreground">Account ID</span>
-                <span className="text-sm font-mono">{user?.id?.slice(0, 8) || "N/A"}...</span>
-              </div>
-              <div className="flex items-center justify-between py-3 border-b">
-                <span className="text-sm text-muted-foreground">Member Since</span>
-                <span className="text-sm">
-                  {user?.createdAt
-                    ? new Date(user.createdAt).toLocaleDateString("en-IN", {
-                        day: "numeric",
-                        month: "long",
-                        year: "numeric",
-                      })
-                    : "N/A"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-3">
-                <span className="text-sm text-muted-foreground">Login Method</span>
-                <span className="text-sm">Phone + Password</span>
-              </div>
+        <SectionCard
+          title="Account information"
+          description="Details about your account"
+          icon={Info}
+          iconTone="bg-info/10 text-info"
+        >
+          <dl className="divide-y rounded-2xl border">
+            <div className="flex min-w-0 items-center justify-between gap-4 px-3.5 py-3">
+              <dt className="shrink-0 text-sm text-muted-foreground">Account ID</dt>
+              <dd className="min-w-0 truncate font-mono text-sm font-medium">{user?.id?.slice(0, 8) || "N/A"}...</dd>
             </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+            <div className="flex min-w-0 items-center justify-between gap-4 px-3.5 py-3">
+              <dt className="shrink-0 text-sm text-muted-foreground">Member Since</dt>
+              <dd className="min-w-0 truncate text-right text-sm font-medium">
+                {user?.createdAt
+                  ? new Date(user.createdAt).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })
+                  : "N/A"}
+              </dd>
+            </div>
+            <div className="flex min-w-0 items-center justify-between gap-4 px-3.5 py-3">
+              <dt className="shrink-0 text-sm text-muted-foreground">Login Method</dt>
+              <dd className="min-w-0 truncate text-right text-sm font-medium">Phone + Password</dd>
+            </div>
+          </dl>
+        </SectionCard>
+      </PageContainer>
 
       <ConfirmationModal
         open={passwordChangeConfirmOpen}
@@ -357,5 +342,50 @@ export default function ProfilePage() {
         isLoading={changePasswordMutation.isPending}
       />
     </>
+  );
+}
+
+/** Password input with a leading icon and a 36px show/hide toggle that never overlaps the text. */
+function PasswordField({
+  id,
+  label,
+  placeholder,
+  icon: Icon,
+  show,
+  onToggle,
+  registration,
+  error,
+}: {
+  id: string;
+  label: string;
+  placeholder: string;
+  icon: LucideIcon;
+  show: boolean;
+  onToggle: () => void;
+  registration: UseFormRegisterReturn;
+  error?: string;
+}) {
+  return (
+    <FormField label={label} htmlFor={id} error={error}>
+      <div className="relative">
+        <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          id={id}
+          type={show ? "text" : "password"}
+          className="pl-10 pr-11"
+          placeholder={placeholder}
+          aria-invalid={!!error}
+          {...registration}
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={show ? "Hide password" : "Show password"}
+          className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95"
+        >
+          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+    </FormField>
   );
 }

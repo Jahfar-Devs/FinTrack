@@ -5,15 +5,17 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Plus, BookOpen, Trash2, Edit2, Calendar as CalendarIcon } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Plus, BookOpen, Trash2, Edit2 } from "lucide-react";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PageLoader, LoadingSpinner } from "@/components/LoadingSpinner";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { FormField } from "@/components/FormField";
+import { Fab } from "@/components/Fab";
 import { ConfirmationModal } from "@/components/ConfirmationModal";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
@@ -42,7 +44,7 @@ export default function MemoriesPage() {
 
   const form = useForm<MemoryFormData>({
     resolver: zodResolver(memoryFormSchema),
-    defaultValues: { date: new Date().toISOString().split("T")[0], title: "", description: "" },
+    defaultValues: { date: format(new Date(), "yyyy-MM-dd"), title: "", description: "" },
   });
 
   const createMutation = useMutation({
@@ -96,7 +98,7 @@ export default function MemoriesPage() {
   const handleCloseDialog = () => {
     setIsDialogOpen(false);
     setSelectedMemory(null);
-    form.reset({ date: new Date().toISOString().split("T")[0], title: "", description: "" });
+    form.reset({ date: format(new Date(), "yyyy-MM-dd"), title: "", description: "" });
   };
 
   const handleEdit = (memory: PersonalMemory) => {
@@ -135,147 +137,157 @@ export default function MemoriesPage() {
     return new Date(b).getTime() - new Date(a).getTime();
   });
 
+  const isSaving = createMutation.isPending || updateMutation.isPending;
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold">Memories</h1>
-          <p className="text-muted-foreground">Record meaningful moments and experiences</p>
-        </div>
-        <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
-          <DialogTrigger asChild>
-            <Button onClick={() => setIsDialogOpen(true)}>
-              <Plus className="h-4 w-4 mr-2" />
-              Add Memory
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{selectedMemory ? "Edit Memory" : "Add New Memory"}</DialogTitle>
-              <DialogDescription>
-                {selectedMemory ? "Update your memory details" : "Record a meaningful moment"}
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="date">Date</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  {...form.register("date")}
-                />
-                {form.formState.errors.date && (
-                  <p className="text-sm text-destructive">{form.formState.errors.date.message}</p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="title">Title (Optional)</Label>
-                <Input
-                  id="title"
-                  placeholder="e.g., First day of the year"
-                  {...form.register("title")}
-                />
-                {form.formState.errors.title && (
-                  <p className="text-sm text-destructive">{form.formState.errors.title.message}</p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="description">Description</Label>
-                <Textarea
-                  id="description"
-                  placeholder="Describe your memory..."
-                  rows={4}
-                  {...form.register("description")}
-                />
-                {form.formState.errors.description && (
-                  <p className="text-sm text-destructive">
-                    {form.formState.errors.description.message}
-                  </p>
-                )}
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={handleCloseDialog}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={createMutation.isPending || updateMutation.isPending}
-                >
-                  {(createMutation.isPending || updateMutation.isPending) ? (
-                    <LoadingSpinner size="sm" />
-                  ) : selectedMemory ? (
-                    "Update Memory"
-                  ) : (
-                    "Add Memory"
-                  )}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
+    <PageContainer>
+      <PageHeader
+        title="Memories"
+        description="Record meaningful moments and experiences"
+        icon={BookOpen}
+        iconTone="bg-violet/10 text-violet"
+        data-testid="text-memories-title"
+        actions={
+          <Button className="hidden md:inline-flex" onClick={() => setIsDialogOpen(true)} data-testid="button-add-memory">
+            <Plus className="h-4 w-4" />
+            Add Memory
+          </Button>
+        }
+      />
 
       {!memories || memories.length === 0 ? (
         <Card>
-          <CardContent className="p-0">
-            <EmptyState
-              icon={BookOpen}
-              title="No memories yet"
-              description="Start recording meaningful moments and experiences to cherish later."
-              actionLabel="Add First Memory"
-              onAction={() => setIsDialogOpen(true)}
-            />
-          </CardContent>
+          <EmptyState
+            icon={BookOpen}
+            title="No memories yet"
+            description="Start recording meaningful moments and experiences to cherish later."
+            actionLabel="Add First Memory"
+            onAction={() => setIsDialogOpen(true)}
+          />
         </Card>
       ) : (
-        <div className="space-y-6">
-          {sortedDates.map((date) => (
-            <Card key={date}>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <CalendarIcon className="h-5 w-5" />
-                  {format(parseISO(date), "MMM d, yyyy")}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
+        <div className="min-w-0" data-testid="memories-timeline">
+          {sortedDates.map((date) => {
+            const d = parseISO(date);
+            return (
+              <section
+                key={date}
+                className="group min-w-0 pb-7 last:pb-0 md:grid md:grid-cols-[6.5rem_minmax(0,1fr)] md:gap-x-6 md:pb-0"
+                data-testid={`memory-group-${date}`}
+              >
+                {/* Date heading: small row above the cards on phones, left rail from md */}
+                <div className="mb-3 flex min-w-0 items-center gap-3 md:mb-0 md:flex-col md:items-start md:gap-1.5 md:pt-0.5">
+                  <span className="num flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet/10 text-xl font-extrabold leading-none text-violet md:h-auto md:w-auto md:justify-start md:bg-transparent md:text-[40px] md:tracking-tight">
+                    {format(d, "d")}
+                  </span>
+                  <div className="min-w-0 leading-tight">
+                    <p className="text-sm font-bold">{format(d, "MMM yyyy")}</p>
+                    <p className="mt-0.5 text-xs font-medium text-muted-foreground">{format(d, "EEEE")}</p>
+                  </div>
+                </div>
+
+                {/* Cards, joined to the rail by a vertical line from md */}
+                <div className="relative min-w-0 space-y-3 md:border-l md:pb-7 md:pl-6 md:group-last:pb-0">
+                  <span
+                    aria-hidden
+                    className="absolute -left-[5px] top-[18px] hidden h-2.5 w-2.5 rounded-full bg-violet ring-4 ring-background md:block"
+                  />
                   {groupedMemories[date].map((memory) => (
-                    <div
+                    <article
                       key={memory.id}
-                      className="p-4 rounded-lg border bg-card space-y-2"
+                      className="min-w-0 rounded-2xl border bg-card p-3.5 shadow-sm sm:p-4"
+                      data-testid={`memory-item-${memory.id}`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex-1">
+                      <div className="flex min-w-0 items-start gap-2">
+                        <div className="min-w-0 flex-1">
                           {memory.title && (
-                            <h3 className="font-semibold mb-1">{memory.title}</h3>
+                            <h3 className="break-words text-[15px] font-bold leading-snug">{memory.title}</h3>
                           )}
-                          <p className="text-sm whitespace-pre-wrap">{memory.description}</p>
+                          <p
+                            className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${
+                              memory.title ? "mt-1 text-muted-foreground" : ""
+                            }`}
+                          >
+                            {memory.description}
+                          </p>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1">
                           <Button
                             variant="ghost"
-                            size="icon"
+                            size="icon-sm"
+                            aria-label="Edit memory"
                             onClick={() => handleEdit(memory)}
+                            data-testid={`button-edit-memory-${memory.id}`}
                           >
-                            <Edit2 className="h-4 w-4" />
+                            <Edit2 />
                           </Button>
                           <Button
                             variant="ghost"
-                            size="icon"
+                            size="icon-sm"
+                            aria-label="Delete memory"
+                            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                             onClick={() => setDeleteConfirm({ open: true, id: memory.id })}
+                            data-testid={`button-delete-memory-${memory.id}`}
                           >
-                            <Trash2 className="h-4 w-4 text-destructive" />
+                            <Trash2 />
                           </Button>
                         </div>
                       </div>
-                    </div>
+                    </article>
                   ))}
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+              </section>
+            );
+          })}
         </div>
       )}
+
+      <Fab onClick={() => setIsDialogOpen(true)} label="Add memory" data-testid="fab-add-memory" />
+
+      <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{selectedMemory ? "Edit Memory" : "Add New Memory"}</DialogTitle>
+            <DialogDescription>
+              {selectedMemory ? "Update your memory details" : "Record a meaningful moment"}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
+            <FormField label="Date" htmlFor="date" error={form.formState.errors.date?.message}>
+              <Input id="date" type="date" {...form.register("date")} />
+            </FormField>
+            <FormField label="Title" htmlFor="title" optional error={form.formState.errors.title?.message}>
+              <Input
+                id="title"
+                placeholder="e.g., First day of the year"
+                {...form.register("title")}
+              />
+            </FormField>
+            <FormField label="Description" htmlFor="description" error={form.formState.errors.description?.message}>
+              <Textarea
+                id="description"
+                placeholder="Describe your memory..."
+                rows={4}
+                {...form.register("description")}
+              />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={handleCloseDialog}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving ? (
+                  <LoadingSpinner size="sm" />
+                ) : selectedMemory ? (
+                  "Update Memory"
+                ) : (
+                  "Add Memory"
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmationModal
         open={deleteConfirm.open}
@@ -286,7 +298,6 @@ export default function MemoriesPage() {
         description="Are you sure you want to delete this memory? This action cannot be undone."
         isLoading={deleteMutation.isPending}
       />
-    </div>
+    </PageContainer>
   );
 }
-

@@ -52,10 +52,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when a signed-in request is rejected: the session has expired. */
+export const AUTH_EXPIRED_EVENT = "auth:expired";
+
 export async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const hadToken = !!localStorage.getItem("token");
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
     headers: {
@@ -63,6 +67,12 @@ export async function apiRequest<T>(
       ...options.headers,
     },
   });
+
+  // A 401 on a normal endpoint means the token expired or was revoked. The
+  // /auth/* endpoints also answer 401 for a wrong password, so skip those.
+  if (response.status === 401 && hadToken && !endpoint.startsWith("/auth/")) {
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  }
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ message: "Request failed" }));

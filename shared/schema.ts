@@ -265,18 +265,23 @@ export const dailyTaskSchema = z.object({
   frequency: z.enum(["daily", "weekly", "monthly"]),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format"),
   completions: z.array(z.string()), // Array of date strings (YYYY-MM-DD) when task was completed
+  group: z.string().optional(), // Optional group name, e.g. "Solath"; absent = individual task
   createdAt: z.string(),
 });
+
+const taskGroupName = z.string().trim().max(40, "Group name must be 40 characters or less");
 
 export const insertDailyTaskSchema = z.object({
   taskName: z.string().min(1, "Task name is required"),
   frequency: z.enum(["daily", "weekly", "monthly"]),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format"),
+  group: taskGroupName.optional(),
 });
 
 export const updateDailyTaskSchema = z.object({
   taskName: z.string().min(1, "Task name is required").optional(),
   frequency: z.enum(["daily", "weekly", "monthly"]).optional(),
+  group: taskGroupName.optional(), // "" removes the task from its group
 });
 
 export type DailyTask = z.infer<typeof dailyTaskSchema>;

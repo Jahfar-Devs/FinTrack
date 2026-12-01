@@ -2,29 +2,34 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { format, parse } from "date-fns";
-import { Plus, CreditCard, ChevronDown, ChevronUp, Trash2, Check, Edit2, Landmark, IndianRupee } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { format, parse, parseISO } from "date-fns";
+import { CreditCard, ChevronDown, ChevronUp, Trash2, Check, Edit2, Landmark, IndianRupee, Plus } from "lucide-react";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Progress } from "@/components/ui/progress";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/StatusBadge";
-import { EmptyState } from "@/components/EmptyState";
+import { EmptyState, InlineEmpty } from "@/components/EmptyState";
 import { PageLoader, LoadingSpinner } from "@/components/LoadingSpinner";
 import { ConfirmationModal } from "@/components/ConfirmationModal";
+import { PageHeader, PageContainer } from "@/components/PageHeader";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { FormField } from "@/components/FormField";
+import { Fab } from "@/components/Fab";
 import { useToast } from "@/hooks/use-toast";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { api } from "@/lib/api";
+import { formatCurrency } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { EMI } from "@shared/schema";
 
 const emiFormSchema = z.object({
@@ -47,11 +52,11 @@ const frequencyLabels: Record<string, string> = {
   custom: "Custom",
 };
 
-const frequencyBadgeColors: Record<string, string> = {
-  monthly: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
-  weekly: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300",
-  twice_monthly: "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300",
-  custom: "bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300",
+const frequencyBadgeVariants: Record<string, BadgeProps["variant"]> = {
+  monthly: "info",
+  weekly: "violet",
+  twice_monthly: "warning",
+  custom: "success",
 };
 
 function formatScheduleDate(dateStr: string): string {
@@ -60,6 +65,10 @@ function formatScheduleDate(dateStr: string): string {
     return format(parse(dateStr, "yyyy-MM", new Date()), "MMM yyyy");
   }
   return format(parse(dateStr, "yyyy-MM-dd", new Date()), "dd MMM yyyy");
+}
+
+function ordinalSuffix(day: number | undefined) {
+  return day === 1 ? "st" : day === 2 ? "nd" : day === 3 ? "rd" : "th";
 }
 
 export default function EMIPage() {
@@ -72,7 +81,6 @@ export default function EMIPage() {
   const [activeTab, setActiveTab] = useState<"all" | "emi" | "kuri">("all");
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
   const { toast } = useToast();
-  const isMobile = useIsMobile();
   const queryClient = useQueryClient();
 
   const { data: emis, isLoading } = useQuery({
@@ -81,7 +89,8 @@ export default function EMIPage() {
   });
 
   const form = useForm<EMIFormData>({
-    resolver: zodResolver(emiFormSchema),
+    // cast: schema has a .default(), so zod input/output types differ (type-only)
+    resolver: zodResolver(emiFormSchema) as unknown as Resolver<EMIFormData>,
     defaultValues: {
       emiTitle: "",
       startMonth: format(new Date(), "yyyy-MM"),
@@ -257,14 +266,6 @@ export default function EMIPage() {
     }
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      minimumFractionDigits: 0,
-    }).format(amount);
-  };
-
   const getProgressPercentage = (emi: EMI) => {
     const paidCount = emi.emiSchedule.filter((s) => s.status === "paid").length;
     return (paidCount / emi.emiSchedule.length) * 100;
@@ -311,226 +312,223 @@ export default function EMIPage() {
   const emiCount = emis?.filter((e) => !e.isKuri).length || 0;
   const kuriCount = emis?.filter((e) => e.isKuri).length || 0;
 
+  const isSaving = createMutation.isPending || updateMutation.isPending;
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold" data-testid="text-emi-title">EMI & Kuri</h1>
-          <p className="text-muted-foreground">Track EMI payments and Kuri (Chit Fund) contributions</p>
-        </div>
-        <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
-          <DialogTrigger asChild>
-            <Button onClick={() => setIsDialogOpen(true)} data-testid="button-add-emi">
-              <Plus className="h-4 w-4 mr-2" />
-              Add EMI / Kuri
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>{selectedEmi ? "Edit EMI" : "Add New EMI / Kuri"}</DialogTitle>
-              <DialogDescription>
-                {selectedEmi ? "Update your EMI / Kuri details. Payment schedule will be regenerated." : "Create an EMI or Kuri with custom payment schedule"}
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="emiTitle">Title</Label>
+    <PageContainer>
+      <PageHeader
+        title="EMI & Kuri"
+        description="Track EMI payments and Kuri (Chit Fund) contributions"
+        icon={CreditCard}
+        iconTone="bg-warning/15 text-warning"
+        data-testid="text-emi-title"
+        actions={
+          <Button
+            className="hidden md:inline-flex"
+            onClick={() => setIsDialogOpen(true)}
+            data-testid="button-add-emi"
+          >
+            <Plus className="h-4 w-4" />
+            Add EMI / Kuri
+          </Button>
+        }
+      />
+      <Fab onClick={() => setIsDialogOpen(true)} label="Add EMI / Kuri" data-testid="fab-add-emi" />
+
+      {/* Add / edit dialog */}
+      <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{selectedEmi ? "Edit EMI" : "Add New EMI / Kuri"}</DialogTitle>
+            <DialogDescription>
+              {selectedEmi ? "Update your EMI / Kuri details. Payment schedule will be regenerated." : "Create an EMI or Kuri with custom payment schedule"}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
+            <FormField label="Title" htmlFor="emiTitle" error={form.formState.errors.emiTitle?.message}>
+              <Input
+                id="emiTitle"
+                placeholder="e.g., Car Loan, Home Loan, Kuri"
+                {...form.register("emiTitle")}
+                data-testid="input-emi-title"
+              />
+            </FormField>
+
+            <div className="flex items-center gap-3 rounded-2xl border bg-muted/30 p-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <Landmark className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <Label htmlFor="isKuri" className="block cursor-pointer text-sm font-semibold">
+                  Kuri (Chit Fund)
+                </Label>
+                <p className="text-xs text-muted-foreground">Enable if this is a chit fund deposit</p>
+              </div>
+              <Switch
+                id="isKuri"
+                checked={watchIsKuri}
+                onCheckedChange={(checked) => form.setValue("isKuri", checked)}
+              />
+            </div>
+
+            <FormField label="Payment Frequency" htmlFor="paymentFrequency">
+              <Select
+                value={watchFrequency}
+                onValueChange={(value) => form.setValue("paymentFrequency", value as any)}
+              >
+                <SelectTrigger id="paymentFrequency">
+                  <SelectValue placeholder="Select frequency" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="monthly">Monthly</SelectItem>
+                  <SelectItem value="weekly">Weekly</SelectItem>
+                  <SelectItem value="twice_monthly">Twice in a Month</SelectItem>
+                  <SelectItem value="custom">Custom Interval</SelectItem>
+                </SelectContent>
+              </Select>
+            </FormField>
+
+            {watchFrequency === "custom" && (
+              <FormField label="Interval (days)" htmlFor="customIntervalDays">
                 <Input
-                  id="emiTitle"
-                  placeholder="e.g., Car Loan, Home Loan, Kuri"
-                  {...form.register("emiTitle")}
-                  data-testid="input-emi-title"
+                  id="customIntervalDays"
+                  type="number"
+                  placeholder="e.g., 15"
+                  {...form.register("customIntervalDays", { valueAsNumber: true })}
                 />
-                {form.formState.errors.emiTitle && (
-                  <p className="text-sm text-destructive">{form.formState.errors.emiTitle.message}</p>
-                )}
-              </div>
+              </FormField>
+            )}
 
-              <div className="flex items-center justify-between p-4 rounded-lg border">
-                <div className="flex items-center gap-3">
-                  <Landmark className="h-5 w-5 text-primary" />
-                  <div>
-                    <p className="font-medium text-sm">Kuri (Chit Fund)</p>
-                    <p className="text-xs text-muted-foreground">Enable if this is a chit fund deposit</p>
-                  </div>
-                </div>
-                <Switch
-                  checked={watchIsKuri}
-                  onCheckedChange={(checked) => form.setValue("isKuri", checked)}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label>Payment Frequency</Label>
-                <Select
-                  value={watchFrequency}
-                  onValueChange={(value) => form.setValue("paymentFrequency", value as any)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select frequency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="twice_monthly">Twice in a Month</SelectItem>
-                    <SelectItem value="custom">Custom Interval</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {watchFrequency === "custom" && (
-                <div className="space-y-2">
-                  <Label htmlFor="customIntervalDays">Interval (days)</Label>
-                  <Input
-                    id="customIntervalDays"
-                    type="number"
-                    placeholder="e.g., 15"
-                    {...form.register("customIntervalDays", { valueAsNumber: true })}
-                  />
-                </div>
-              )}
-
-              {watchFrequency === "monthly" ? (
-                <div className="space-y-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="startMonth">Start Month</Label>
-                    <Input
-                      id="startMonth"
-                      type="month"
-                      {...form.register("startMonth")}
-                      data-testid="input-start-month"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Payment Date (Day of Month)</Label>
-                    <Select
-                      value={String(watchPaymentDay || 1)}
-                      onValueChange={(val) => form.setValue("paymentDay", parseInt(val, 10))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select day" />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-60 overflow-y-auto">
-                        {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
-                          <SelectItem key={day} value={String(day)}>
-                            {day}{day === 1 ? "st" : day === 2 ? "nd" : day === 3 ? "rd" : "th"} of every month
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">
-                      Payment will be due on the {watchPaymentDay || 1}{watchPaymentDay === 1 ? "st" : watchPaymentDay === 2 ? "nd" : watchPaymentDay === 3 ? "rd" : "th"} of each month
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <Label htmlFor="startMonth">Start Date</Label>
+            {watchFrequency === "monthly" ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <FormField label="Start Month" htmlFor="startMonth">
                   <Input
                     id="startMonth"
-                    type="date"
+                    type="month"
                     {...form.register("startMonth")}
                     data-testid="input-start-month"
                   />
-                </div>
-              )}
+                </FormField>
+                <FormField
+                  label="Payment Date (Day of Month)"
+                  htmlFor="paymentDay"
+                  hint={`Payment will be due on the ${watchPaymentDay || 1}${ordinalSuffix(watchPaymentDay)} of each month`}
+                >
+                  <Select
+                    value={String(watchPaymentDay || 1)}
+                    onValueChange={(val) => form.setValue("paymentDay", parseInt(val, 10))}
+                  >
+                    <SelectTrigger id="paymentDay">
+                      <SelectValue placeholder="Select day" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60 overflow-y-auto">
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+                        <SelectItem key={day} value={String(day)}>
+                          {day}{ordinalSuffix(day)} of every month
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormField>
+              </div>
+            ) : (
+              <FormField label="Start Date" htmlFor="startMonth">
+                <Input
+                  id="startMonth"
+                  type="date"
+                  {...form.register("startMonth")}
+                  data-testid="input-start-month"
+                />
+              </FormField>
+            )}
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="emiAmountPerMonth">Amount per Payment</Label>
+            <div className="grid grid-cols-1 gap-4 xs:grid-cols-2">
+              <FormField
+                label="Amount per Payment"
+                htmlFor="emiAmountPerMonth"
+                error={form.formState.errors.emiAmountPerMonth?.message}
+              >
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+                    ₹
+                  </span>
                   <Input
                     id="emiAmountPerMonth"
                     type="number"
                     placeholder="10000"
+                    className="pl-8"
                     {...form.register("emiAmountPerMonth", { valueAsNumber: true })}
                     data-testid="input-emi-amount"
                   />
-                  {form.formState.errors.emiAmountPerMonth && (
-                    <p className="text-sm text-destructive">{form.formState.errors.emiAmountPerMonth.message}</p>
-                  )}
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="emiDuration">No. of Installments</Label>
-                  <Input
-                    id="emiDuration"
-                    type="number"
-                    placeholder="12"
-                    {...form.register("emiDuration", { valueAsNumber: true })}
-                    data-testid="input-emi-duration"
-                  />
-                  {form.formState.errors.emiDuration && (
-                    <p className="text-sm text-destructive">{form.formState.errors.emiDuration.message}</p>
-                  )}
-                </div>
-              </div>
+              </FormField>
+              <FormField
+                label="No. of Installments"
+                htmlFor="emiDuration"
+                error={form.formState.errors.emiDuration?.message}
+              >
+                <Input
+                  id="emiDuration"
+                  type="number"
+                  placeholder="12"
+                  {...form.register("emiDuration", { valueAsNumber: true })}
+                  data-testid="input-emi-duration"
+                />
+              </FormField>
+            </div>
 
-              <div className="p-4 bg-muted rounded-lg space-y-1">
-                <div className="flex justify-between text-sm">
-                  <span>Total Amount</span>
-                  <span className="font-mono font-bold">
-                    {formatCurrency(
-                      (form.watch("emiAmountPerMonth") || 0) * (form.watch("emiDuration") || 0)
-                    )}
-                  </span>
+            <div className="space-y-1.5 rounded-2xl bg-muted p-4">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="font-medium">Total Amount</span>
+                <span className="num text-base font-bold">
+                  {formatCurrency(
+                    (form.watch("emiAmountPerMonth") || 0) * (form.watch("emiDuration") || 0)
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>Frequency</span>
+                <span>{frequencyLabels[watchFrequency]}</span>
+              </div>
+              {watchIsKuri && (
+                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                  <span>Type</span>
+                  <span>Kuri (Chit Fund)</span>
                 </div>
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Frequency</span>
-                  <span>{frequencyLabels[watchFrequency]}</span>
-                </div>
-                {watchIsKuri && (
-                  <div className="flex justify-between text-xs text-muted-foreground">
-                    <span>Type</span>
-                    <span>Kuri (Chit Fund)</span>
-                  </div>
+              )}
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={handleCloseDialog}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSaving} data-testid="button-submit-emi">
+                {isSaving ? (
+                  <LoadingSpinner size="sm" />
+                ) : selectedEmi ? (
+                  "Update EMI"
+                ) : (
+                  watchIsKuri ? "Create Kuri" : "Create EMI"
                 )}
-              </div>
-
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={handleCloseDialog}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending} data-testid="button-submit-emi">
-                  {(createMutation.isPending || updateMutation.isPending) ? (
-                    <LoadingSpinner size="sm" />
-                  ) : selectedEmi ? (
-                    "Update EMI"
-                  ) : (
-                    watchIsKuri ? "Create Kuri" : "Create EMI"
-                  )}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Tab Filter */}
       {emis && emis.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant={activeTab === "all" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("all")}
-          >
-            All ({emis.length})
-          </Button>
-          <Button
-            variant={activeTab === "emi" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("emi")}
-          >
-            <CreditCard className="h-4 w-4 mr-1" />
-            EMI ({emiCount})
-          </Button>
-          <Button
-            variant={activeTab === "kuri" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("kuri")}
-          >
-            <Landmark className="h-4 w-4 mr-1" />
-            Kuri ({kuriCount})
-          </Button>
-        </div>
+        <SegmentedControl
+          className="sm:max-w-md"
+          aria-label="Filter EMI and Kuri"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: "all", label: "All", count: emis.length },
+            { value: "emi", label: "EMI", icon: CreditCard, count: emiCount },
+            { value: "kuri", label: "Kuri", icon: Landmark, count: kuriCount },
+          ]}
+        />
       )}
 
       {/* Kuri Received Dialog */}
@@ -538,45 +536,53 @@ export default function EMIPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Update Kuri Payout</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="break-words">
               Record the amount received from {kuriDialogEmi?.emiTitle}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             {kuriDialogEmi && (
-              <div className="p-3 rounded-lg bg-muted text-sm space-y-1">
-                <div className="flex justify-between">
-                  <span>Total Kuri Amount</span>
-                  <span className="font-mono font-bold">{formatCurrency(kuriDialogEmi.totalAmount)}</span>
+              <div className="space-y-2 rounded-2xl bg-muted p-4 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Total Kuri Amount</span>
+                  <span className="num font-bold">{formatCurrency(kuriDialogEmi.totalAmount)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span>Paid So Far</span>
-                  <span className="font-mono">{formatCurrency(getPaidAmount(kuriDialogEmi))}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Paid So Far</span>
+                  <span className="num font-semibold">{formatCurrency(getPaidAmount(kuriDialogEmi))}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span>Currently Received</span>
-                  <span className="font-mono">{formatCurrency(kuriDialogEmi.kuriReceivedAmount || 0)}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Currently Received</span>
+                  <span className="num font-semibold text-success">
+                    {formatCurrency(kuriDialogEmi.kuriReceivedAmount || 0)}
+                  </span>
                 </div>
               </div>
             )}
-            <div className="space-y-2">
-              <Label>Received Amount</Label>
+            <FormField label="Received Amount" htmlFor="kuriAmount">
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+                  ₹
+                </span>
+                <Input
+                  id="kuriAmount"
+                  type="number"
+                  placeholder="Enter received amount"
+                  className="pl-8"
+                  value={kuriAmount}
+                  onChange={(e) => setKuriAmount(e.target.value)}
+                />
+              </div>
+            </FormField>
+            <FormField label="Received Date" htmlFor="kuriDate" optional>
               <Input
-                type="number"
-                placeholder="Enter received amount"
-                value={kuriAmount}
-                onChange={(e) => setKuriAmount(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Received Date (Optional)</Label>
-              <Input
+                id="kuriDate"
                 type="date"
                 value={kuriDate}
                 onChange={(e) => setKuriDate(e.target.value)}
               />
-            </div>
-            <div className="flex justify-end gap-3">
+            </FormField>
+            <DialogFooter>
               <Button variant="outline" onClick={() => setKuriDialogEmi(null)}>Cancel</Button>
               <Button
                 disabled={kuriMutation.isPending || !kuriAmount}
@@ -592,29 +598,23 @@ export default function EMIPage() {
               >
                 {kuriMutation.isPending ? <LoadingSpinner size="sm" /> : "Update Payout"}
               </Button>
-            </div>
+            </DialogFooter>
           </div>
         </DialogContent>
       </Dialog>
 
       {!emis || emis.length === 0 ? (
         <Card>
-          <CardContent className="p-0">
-            <EmptyState
-              icon={CreditCard}
-              title="No EMIs or Kuris yet"
-              description="Add your EMIs or Kuri payments to track schedules and remaining amounts."
-              actionLabel="Add First EMI / Kuri"
-              onAction={() => setIsDialogOpen(true)}
-            />
-          </CardContent>
+          <EmptyState
+            icon={CreditCard}
+            title="No EMIs or Kuris yet"
+            description="Add your EMIs or Kuri payments to track schedules and remaining amounts."
+            actionLabel="Add First EMI / Kuri"
+            onAction={() => setIsDialogOpen(true)}
+          />
         </Card>
       ) : filteredEmis.length === 0 ? (
-        <Card>
-          <CardContent className="p-8 text-center">
-            <p className="text-muted-foreground">No {activeTab === "kuri" ? "Kuris" : "EMIs"} found.</p>
-          </CardContent>
-        </Card>
+        <InlineEmpty>No {activeTab === "kuri" ? "Kuris" : "EMIs"} found.</InlineEmpty>
       ) : (
         <div className="space-y-4">
           {filteredEmis.map((emi) => {
@@ -622,50 +622,54 @@ export default function EMIPage() {
             const isKuri = emi.isKuri || false;
             const paidAmount = getPaidAmount(emi);
             const kuriBalance = isKuri ? emi.totalAmount - (emi.kuriReceivedAmount || 0) : 0;
+            const paidCount = emi.emiSchedule.filter((s) => s.status === "paid").length;
+            const progress = getProgressPercentage(emi);
+            const nextIdx = getNextUnpaidIndex(emi);
+            const next = nextIdx === -1 ? null : emi.emiSchedule[nextIdx];
+            const isOpen = expandedEmi === emi.id;
 
             return (
-              <Card key={emi.id} className={isKuri ? "border-l-4 border-l-primary" : ""}>
+              <Card key={emi.id} className="overflow-hidden" data-testid={`emi-card-${emi.id}`}>
                 <Collapsible
-                  open={expandedEmi === emi.id}
+                  open={isOpen}
                   onOpenChange={() => setExpandedEmi(expandedEmi === emi.id ? null : emi.id)}
                 >
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1">
-                        <CardTitle className="flex items-center gap-2 flex-wrap">
-                          {isKuri ? (
-                            <Landmark className="h-5 w-5 text-primary" />
-                          ) : (
-                            <CreditCard className="h-5 w-5 text-primary" />
-                          )}
-                          {emi.emiTitle}
-                          <Badge variant="secondary" className={frequencyBadgeColors[freq]}>
-                            {frequencyLabels[freq]}
-                          </Badge>
-                          {isKuri && (
-                            <Badge variant="secondary" className="bg-primary/10 text-primary">
-                              Kuri
-                            </Badge>
-                          )}
-                        </CardTitle>
-                        <CardDescription className="mt-1">
+                  <div className="space-y-4 p-4 sm:p-5">
+                    {/* Header */}
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span
+                        className={cn(
+                          "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl",
+                          isKuri ? "bg-primary/10 text-primary" : "bg-warning/15 text-warning"
+                        )}
+                      >
+                        {isKuri ? <Landmark className="h-5 w-5" /> : <CreditCard className="h-5 w-5" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-[15px] font-bold leading-tight">{emi.emiTitle}</h3>
+                        <p className="num mt-0.5 break-words text-xs text-muted-foreground">
                           {getFrequencyDescription(emi)}
-                        </CardDescription>
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <Badge variant={frequencyBadgeVariants[freq]}>{frequencyLabels[freq]}</Badge>
+                          {isKuri && <Badge variant="soft">Kuri</Badge>}
+                        </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-0.5">
+                      <div className="-mr-1 flex shrink-0 items-center gap-1">
                         <Button
                           variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
+                          size="icon-sm"
+                          aria-label={`Edit ${emi.emiTitle}`}
                           onClick={(e) => { e.stopPropagation(); handleEdit(emi); }}
                         >
-                          <Edit2 className="h-4 w-4" />
+                          <Edit2 />
                         </Button>
                         {isKuri && (
                           <Button
                             variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
+                            size="icon-sm"
+                            aria-label={`Update Kuri payout for ${emi.emiTitle}`}
+                            className="text-success hover:bg-success/10 hover:text-success"
                             onClick={(e) => {
                               e.stopPropagation();
                               setKuriDialogEmi(emi);
@@ -674,69 +678,79 @@ export default function EMIPage() {
                             }}
                             title="Update Kuri Payout"
                           >
-                            <IndianRupee className="h-4 w-4 text-green-600" />
+                            <IndianRupee />
                           </Button>
                         )}
                         <Button
                           variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
+                          size="icon-sm"
+                          aria-label={`Delete ${emi.emiTitle}`}
+                          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           onClick={(e) => { e.stopPropagation(); setDeleteConfirm({ open: true, id: emi.id }); }}
                         >
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <Trash2 />
                         </Button>
-                        <CollapsibleTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-8 w-8">
-                            {expandedEmi === emi.id ? (
-                              <ChevronUp className="h-4 w-4" />
-                            ) : (
-                              <ChevronDown className="h-4 w-4" />
-                            )}
-                          </Button>
-                        </CollapsibleTrigger>
                       </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="pt-0 space-y-4">
-                    <div className="space-y-2">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">Progress</span>
-                        <span className="font-medium">
-                          {emi.emiSchedule.filter((s) => s.status === "paid").length} of {emi.emiSchedule.length} paid
-                        </span>
-                      </div>
-                      <Progress value={getProgressPercentage(emi)} className="h-2" />
                     </div>
 
-                    <div className={`grid gap-4 ${isKuri ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-2"}`}>
-                      <div className="p-3 rounded-lg bg-muted">
-                        <p className="text-xs text-muted-foreground">Total Amount</p>
-                        <p className="text-lg font-mono font-bold">{formatCurrency(emi.totalAmount)}</p>
+                    {/* Progress */}
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between gap-3 text-xs">
+                        <span className="font-medium text-muted-foreground">
+                          <span className="num font-bold text-foreground">{paidCount}</span> of{" "}
+                          <span className="num">{emi.emiSchedule.length}</span> paid
+                        </span>
+                        <span className="num font-bold">{Math.round(progress || 0)}%</span>
                       </div>
-                      <div className="p-3 rounded-lg bg-muted">
-                        <p className="text-xs text-muted-foreground">
+                      <Progress
+                        value={progress}
+                        className="h-2"
+                        indicatorClassName={isKuri ? "bg-primary" : "bg-warning"}
+                      />
+                    </div>
+
+                    {/* Metrics */}
+                    <div className={cn("grid gap-2.5 sm:gap-3", isKuri ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-2")}>
+                      <div className="min-w-0 rounded-xl bg-muted/60 p-3">
+                        <p className="text-[11px] font-semibold text-muted-foreground">Total Amount</p>
+                        <p className="num mt-0.5 truncate text-base font-bold sm:text-lg">
+                          {formatCurrency(emi.totalAmount)}
+                        </p>
+                      </div>
+                      <div className="min-w-0 rounded-xl bg-muted/60 p-3">
+                        <p className="text-[11px] font-semibold text-muted-foreground">
                           {isKuri ? "Paid So Far" : "Remaining"}
                         </p>
-                        <p className="text-lg font-mono font-bold text-primary">
+                        <p
+                          className={cn(
+                            "num mt-0.5 truncate text-base font-bold sm:text-lg",
+                            isKuri ? "text-primary" : "text-warning"
+                          )}
+                        >
                           {isKuri ? formatCurrency(paidAmount) : formatCurrency(emi.remainingAmount)}
                         </p>
                       </div>
                       {isKuri && (
                         <>
-                          <div className="p-3 rounded-lg bg-muted">
-                            <p className="text-xs text-muted-foreground">Received Back</p>
-                            <p className="text-lg font-mono font-bold text-green-600">
+                          <div className="min-w-0 rounded-xl bg-muted/60 p-3">
+                            <p className="text-[11px] font-semibold text-muted-foreground">Received Back</p>
+                            <p className="num mt-0.5 truncate text-base font-bold text-success sm:text-lg">
                               {formatCurrency(emi.kuriReceivedAmount || 0)}
                             </p>
                             {emi.kuriReceivedDate && (
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                on {format(new Date(emi.kuriReceivedDate), "dd MMM yyyy")}
+                              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                on {format(parseISO(emi.kuriReceivedDate), "dd MMM yyyy")}
                               </p>
                             )}
                           </div>
-                          <div className="p-3 rounded-lg bg-muted">
-                            <p className="text-xs text-muted-foreground">Balance to Receive</p>
-                            <p className={`text-lg font-mono font-bold ${kuriBalance > 0 ? "text-orange-500" : "text-green-600"}`}>
+                          <div className="min-w-0 rounded-xl bg-muted/60 p-3">
+                            <p className="text-[11px] font-semibold text-muted-foreground">Balance to Receive</p>
+                            <p
+                              className={cn(
+                                "num mt-0.5 truncate text-base font-bold sm:text-lg",
+                                kuriBalance > 0 ? "text-warning" : "text-success"
+                              )}
+                            >
                               {formatCurrency(kuriBalance)}
                             </p>
                           </div>
@@ -744,65 +758,77 @@ export default function EMIPage() {
                       )}
                     </div>
 
-                    {(() => {
-                      const nextIdx = getNextUnpaidIndex(emi);
-                      if (nextIdx === -1) return null;
-                      const next = emi.emiSchedule[nextIdx];
-                      return (
-                        <Button
-                          variant="outline"
-                          className="w-full"
-                          onClick={() =>
-                            updateScheduleMutation.mutate({ emiId: emi.id, monthIndex: nextIdx })
-                          }
-                          disabled={updateScheduleMutation.isPending}
-                        >
-                          <Check className="h-4 w-4 mr-2" />
-                          Mark next paid · {formatCurrency(next.amount)}
-                        </Button>
-                      );
-                    })()}
+                    {next && (
+                      <Button
+                        variant="soft"
+                        className="w-full"
+                        onClick={() =>
+                          updateScheduleMutation.mutate({ emiId: emi.id, monthIndex: nextIdx })
+                        }
+                        disabled={updateScheduleMutation.isPending}
+                      >
+                        <Check className="h-4 w-4" />
+                        Mark next paid · {formatCurrency(next.amount)}
+                      </Button>
+                    )}
+
+                    {/* Schedule toggle */}
+                    <CollapsibleTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        className="h-10 w-full justify-between rounded-xl border px-3.5 text-[13px] text-muted-foreground hover:text-foreground"
+                        aria-label={isOpen ? "Hide payment schedule" : "Show payment schedule"}
+                        data-testid={`button-toggle-schedule-${emi.id}`}
+                      >
+                        <span>Payment schedule</span>
+                        {isOpen ? <ChevronUp /> : <ChevronDown />}
+                      </Button>
+                    </CollapsibleTrigger>
 
                     <CollapsibleContent>
-                      {isMobile ? (
-                        <div className="mt-4 space-y-2">
-                          {emi.emiSchedule.map((schedule, index) => (
-                            <div
-                              key={index}
-                              className="flex items-center justify-between gap-3 rounded-lg border p-3"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-sm font-medium">
-                                  {formatScheduleDate((schedule as any).date || (schedule as any).month)}
-                                </p>
-                                <p className="font-mono text-xs text-muted-foreground">
-                                  {formatCurrency(schedule.amount)}
-                                </p>
-                              </div>
-                              {schedule.status === "paid" ? (
-                                <StatusBadge status={schedule.status} />
-                              ) : (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="shrink-0"
-                                  onClick={() =>
-                                    updateScheduleMutation.mutate({ emiId: emi.id, monthIndex: index })
-                                  }
-                                  disabled={updateScheduleMutation.isPending}
-                                >
-                                  <Check className="h-4 w-4 mr-1" />
-                                  Pay
-                                </Button>
-                              )}
+                      {/* Phones: rows */}
+                      <div className="space-y-2 md:hidden">
+                        {emi.emiSchedule.map((schedule, index) => (
+                          <div
+                            key={index}
+                            className={cn(
+                              "flex min-w-0 items-center gap-3 rounded-xl border p-3",
+                              index === nextIdx && "border-primary/40 bg-primary/5"
+                            )}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold">
+                                {formatScheduleDate((schedule as any).date || (schedule as any).month)}
+                              </p>
+                              <p className="num text-xs text-muted-foreground">
+                                {formatCurrency(schedule.amount)}
+                              </p>
                             </div>
-                          ))}
-                        </div>
-                      ) : (
-                      <div className="mt-4 rounded-lg border overflow-hidden">
+                            {schedule.status === "paid" ? (
+                              <StatusBadge status={schedule.status} />
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="shrink-0"
+                                onClick={() =>
+                                  updateScheduleMutation.mutate({ emiId: emi.id, monthIndex: index })
+                                }
+                                disabled={updateScheduleMutation.isPending}
+                              >
+                                <Check className="h-4 w-4" />
+                                Pay
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* md+: table */}
+                      <div className="hidden overflow-hidden rounded-2xl border md:block">
                         <Table>
                           <TableHeader>
-                            <TableRow>
+                            <TableRow className="bg-muted/40 hover:bg-muted/40">
                               <TableHead>Date</TableHead>
                               <TableHead>Amount</TableHead>
                               <TableHead>Status</TableHead>
@@ -811,11 +837,11 @@ export default function EMIPage() {
                           </TableHeader>
                           <TableBody>
                             {emi.emiSchedule.map((schedule, index) => (
-                              <TableRow key={index}>
+                              <TableRow key={index} className={cn(index === nextIdx && "bg-primary/5")}>
                                 <TableCell className="font-medium">
                                   {formatScheduleDate((schedule as any).date || (schedule as any).month)}
                                 </TableCell>
-                                <TableCell className="font-mono">
+                                <TableCell className="num">
                                   {formatCurrency(schedule.amount)}
                                 </TableCell>
                                 <TableCell>
@@ -831,7 +857,7 @@ export default function EMIPage() {
                                       }
                                       disabled={updateScheduleMutation.isPending}
                                     >
-                                      <Check className="h-4 w-4 mr-1" />
+                                      <Check className="h-4 w-4" />
                                       Mark Paid
                                     </Button>
                                   )}
@@ -841,9 +867,8 @@ export default function EMIPage() {
                           </TableBody>
                         </Table>
                       </div>
-                      )}
                     </CollapsibleContent>
-                  </CardContent>
+                  </div>
                 </Collapsible>
               </Card>
             );
@@ -860,6 +885,6 @@ export default function EMIPage() {
         description="Are you sure you want to delete this entry? All payment records will be lost and this action cannot be undone."
         isLoading={deleteMutation.isPending}
       />
-    </div>
+    </PageContainer>
   );
 }

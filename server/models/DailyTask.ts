@@ -9,6 +9,7 @@ const dailyTaskSchema = new Schema<DailyTask>(
     frequency: { type: String, enum: ["daily", "weekly", "monthly"], required: true },
     startDate: { type: String, required: true },
     completions: { type: [String], default: [] },
+    group: { type: String },
     createdAt: { type: String, required: true },
   },
   { versionKey: false }

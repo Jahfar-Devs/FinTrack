@@ -916,6 +916,7 @@ export class MongoStorage implements IStorage {
       frequency: data.frequency,
       startDate: data.startDate,
       completions: [],
+      ...(data.group ? { group: data.group } : {}),
       createdAt: new Date().toISOString(),
     };
     await DailyTaskModel.create(task);
@@ -923,11 +924,21 @@ export class MongoStorage implements IStorage {
   }
 
   async updateDailyTask(id: string, data: UpdateDailyTask): Promise<DailyTask | undefined> {
-    const task = await DailyTaskModel.findOneAndUpdate(
-      { id },
-      { $set: data },
-      { new: true, lean: true }
-    );
+    // group: "" means "remove from group" → unset the field
+    const { group, ...rest } = data;
+    const $set: Record<string, unknown> = { ...rest };
+    const update: Record<string, unknown> = {};
+    if (group !== undefined) {
+      if (group) $set.group = group;
+      else update.$unset = { group: "" };
+    }
+    if (Object.keys($set).length) update.$set = $set;
+    if (!Object.keys(update).length) return this.getDailyTask(id);
+
+    const task = await DailyTaskModel.findOneAndUpdate({ id }, update, {
+      new: true,
+      lean: true,
+    });
     return task || undefined;
   }
 

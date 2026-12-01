@@ -6,18 +6,24 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Plus, TrendingUp, TrendingDown, ArrowLeftRight, Trash2, Edit2 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatCard } from "@/components/StatCard";
-import { EmptyState } from "@/components/EmptyState";
+import { EmptyState, InlineEmpty } from "@/components/EmptyState";
 import { PageLoader, LoadingSpinner } from "@/components/LoadingSpinner";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { SectionCard } from "@/components/SectionCard";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { FormField } from "@/components/FormField";
+import { Fab } from "@/components/Fab";
 import { ConfirmationModal } from "@/components/ConfirmationModal";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
+import { formatCurrency } from "@/lib/format";
+import { getInitials } from "@/lib/nav";
+import { cn } from "@/lib/utils";
 import type { Finance } from "@shared/schema";
 
 const financeFormSchema = z.object({
@@ -27,6 +33,102 @@ const financeFormSchema = z.object({
 });
 
 type FinanceFormData = z.infer<typeof financeFormSchema>;
+
+type EntryType = "debit" | "credit";
+
+interface EntryListProps {
+  type: EntryType;
+  entries: { person: string; amount: number }[];
+  total: number;
+  onEdit: (type: EntryType, index: number, entry: { person: string; amount: number }) => void;
+  onDelete: (type: EntryType, index: number) => void;
+}
+
+const listConfig = {
+  debit: {
+    title: "Debit (You Owe)",
+    description: "Money you need to pay back",
+    icon: TrendingDown,
+    iconTone: "bg-destructive/10 text-destructive",
+    avatar: "bg-destructive/10 text-destructive",
+    amount: "text-destructive",
+    totalLabel: "Total Debit",
+    empty: "No debit entries. You don't owe anyone!",
+  },
+  credit: {
+    title: "Credit (Owed to You)",
+    description: "Money you need to collect",
+    icon: TrendingUp,
+    iconTone: "bg-success/10 text-success",
+    avatar: "bg-success/10 text-success",
+    amount: "text-success",
+    totalLabel: "Total Credit",
+    empty: "No credit entries. No one owes you money!",
+  },
+} as const;
+
+function EntryList({ type, entries, total, onEdit, onDelete }: EntryListProps) {
+  const cfg = listConfig[type];
+
+  return (
+    <SectionCard title={cfg.title} description={cfg.description} icon={cfg.icon} iconTone={cfg.iconTone}>
+      {!entries.length ? (
+        <InlineEmpty>{cfg.empty}</InlineEmpty>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border">
+          <ul className="divide-y">
+            {entries.map((entry, index) => (
+              <li
+                key={index}
+                className="flex min-w-0 items-center gap-3 px-3.5 py-3"
+                data-testid={`${type}-entry-${index}`}
+              >
+                <span
+                  className={cn(
+                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold",
+                    cfg.avatar
+                  )}
+                  aria-hidden
+                >
+                  {getInitials(entry.person)}
+                </span>
+                <p className="min-w-0 flex-1 truncate text-sm font-semibold">{entry.person}</p>
+                <span className={cn("num shrink-0 text-sm font-bold sm:text-[15px]", cfg.amount)}>
+                  {formatCurrency(entry.amount)}
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Edit ${entry.person}`}
+                    onClick={() => onEdit(type, index, entry)}
+                    data-testid={`button-edit-${type}-${index}`}
+                  >
+                    <Edit2 />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Delete ${entry.person}`}
+                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => onDelete(type, index)}
+                    data-testid={`button-delete-${type}-${index}`}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="flex min-w-0 items-center justify-between gap-3 border-t bg-muted/50 px-3.5 py-3">
+            <span className="text-[13px] font-semibold text-muted-foreground">{cfg.totalLabel}</span>
+            <span className={cn("num shrink-0 text-[15px] font-extrabold", cfg.amount)}>{formatCurrency(total)}</span>
+          </div>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
 
 export default function FinancePage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -117,248 +219,156 @@ export default function FinancePage() {
     }
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      minimumFractionDigits: 0,
-    }).format(amount);
-  };
-
   if (isLoading) {
     return <PageLoader />;
   }
 
   const hasData = finance && (finance.debitList.length > 0 || finance.creditList.length > 0);
   const netBalance = (finance?.totalCredit || 0) - (finance?.totalDebit || 0);
+  const isPending = addEntryMutation.isPending || updateEntryMutation.isPending;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold" data-testid="text-finance-title">Finance Management</h1>
-          <p className="text-muted-foreground">Track money you owe and money owed to you</p>
-        </div>
-        <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
-          <DialogTrigger asChild>
-            <Button onClick={() => setIsDialogOpen(true)} data-testid="button-add-entry">
-              <Plus className="h-4 w-4 mr-2" />
-              Add Entry
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{editingEntry ? "Edit Finance Entry" : "Add Finance Entry"}</DialogTitle>
-              <DialogDescription>
-                {editingEntry ? "Update the entry details" : "Record a debit (money you owe) or credit (money owed to you)"}
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
-              <div className="space-y-2">
-                <Label>Type</Label>
-                <Select
+    <PageContainer>
+      <PageHeader
+        title="Finance Management"
+        description="Track money you owe and money owed to you"
+        icon={ArrowLeftRight}
+        iconTone="bg-info/10 text-info"
+        data-testid="text-finance-title"
+        actions={
+          <Button className="hidden md:inline-flex" onClick={() => setIsDialogOpen(true)} data-testid="button-add-entry">
+            <Plus className="h-4 w-4" />
+            Add Entry
+          </Button>
+        }
+      />
+      <Fab onClick={() => setIsDialogOpen(true)} label="Add entry" data-testid="fab-add-entry" />
+
+      <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editingEntry ? "Edit Finance Entry" : "Add Finance Entry"}</DialogTitle>
+            <DialogDescription>
+              {editingEntry ? "Update the entry details" : "Record a debit (money you owe) or credit (money owed to you)"}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
+            <FormField label="Type">
+              <div data-testid="select-entry-type">
+                <SegmentedControl<EntryType>
+                  aria-label="Entry type"
                   value={form.watch("type")}
-                  onValueChange={(value: "debit" | "credit") => form.setValue("type", value)}
-                >
-                  <SelectTrigger data-testid="select-entry-type">
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="debit">Debit (You Owe)</SelectItem>
-                    <SelectItem value="credit">Credit (Owed to You)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="person">Person Name</Label>
-                <Input
-                  id="person"
-                  placeholder="Enter person's name"
-                  {...form.register("person")}
-                  data-testid="input-person"
+                  onChange={(value) => form.setValue("type", value)}
+                  options={[
+                    {
+                      value: "debit",
+                      label: "You owe",
+                      icon: TrendingDown,
+                      activeClassName: "bg-destructive text-destructive-foreground shadow-sm",
+                    },
+                    {
+                      value: "credit",
+                      label: "Owed to you",
+                      icon: TrendingUp,
+                      activeClassName: "bg-success text-success-foreground shadow-sm",
+                    },
+                  ]}
                 />
-                {form.formState.errors.person && (
-                  <p className="text-sm text-destructive">{form.formState.errors.person.message}</p>
-                )}
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="amount">Amount</Label>
+            </FormField>
+            <FormField label="Person Name" htmlFor="person" error={form.formState.errors.person?.message}>
+              <Input
+                id="person"
+                placeholder="Enter person's name"
+                {...form.register("person")}
+                data-testid="input-person"
+              />
+            </FormField>
+            <FormField label="Amount" htmlFor="amount" error={form.formState.errors.amount?.message}>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+                  ₹
+                </span>
                 <Input
                   id="amount"
                   type="number"
                   placeholder="Enter amount"
+                  className="pl-8"
                   {...form.register("amount", { valueAsNumber: true })}
                   data-testid="input-amount"
                 />
-                {form.formState.errors.amount && (
-                  <p className="text-sm text-destructive">{form.formState.errors.amount.message}</p>
+              </div>
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={handleCloseDialog}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isPending} data-testid="button-submit-entry">
+                {isPending ? (
+                  <LoadingSpinner size="sm" />
+                ) : editingEntry ? (
+                  "Update Entry"
+                ) : (
+                  "Add Entry"
                 )}
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={handleCloseDialog}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={addEntryMutation.isPending || updateEntryMutation.isPending} data-testid="button-submit-entry">
-                  {(addEntryMutation.isPending || updateEntryMutation.isPending) ? (
-                    <LoadingSpinner size="sm" />
-                  ) : editingEntry ? (
-                    "Update Entry"
-                  ) : (
-                    "Add Entry"
-                  )}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <StatCard
           title="Total Credit"
           value={formatCurrency(finance?.totalCredit || 0)}
           icon={TrendingUp}
+          tone="success"
           description="Money to receive"
         />
         <StatCard
           title="Total Debit"
           value={formatCurrency(finance?.totalDebit || 0)}
           icon={TrendingDown}
+          tone="danger"
           description="Money to pay"
         />
         <StatCard
           title="Net Balance"
           value={formatCurrency(netBalance)}
           icon={ArrowLeftRight}
+          tone={netBalance >= 0 ? "success" : "danger"}
+          emphasize
           description={netBalance >= 0 ? "You're ahead" : "You owe more"}
+          className="col-span-2 sm:col-span-1"
         />
       </div>
 
       {!hasData ? (
         <Card>
-          <CardContent className="p-0">
-            <EmptyState
-              icon={ArrowLeftRight}
-              title="No entries yet"
-              description="Start tracking money you owe and money owed to you."
-              actionLabel="Add First Entry"
-              onAction={() => setIsDialogOpen(true)}
-            />
-          </CardContent>
+          <EmptyState
+            icon={ArrowLeftRight}
+            title="No entries yet"
+            description="Start tracking money you owe and money owed to you."
+            actionLabel="Add First Entry"
+            onAction={() => setIsDialogOpen(true)}
+          />
         </Card>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <TrendingDown className="h-5 w-5 text-destructive" />
-                Debit (You Owe)
-              </CardTitle>
-              <CardDescription>Money you need to pay back</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!finance?.debitList.length ? (
-                <p className="text-sm text-muted-foreground text-center py-8">
-                  No debit entries. You don't owe anyone!
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {finance.debitList.map((entry, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center justify-between p-3 rounded-lg border bg-card"
-                      data-testid={`debit-entry-${index}`}
-                    >
-                      <div>
-                        <span className="font-medium">{entry.person}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-semibold text-destructive">
-                          {formatCurrency(entry.amount)}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleEdit("debit", index, entry)}
-                          data-testid={`button-edit-debit-${index}`}
-                        >
-                          <Edit2 className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeleteConfirm({ open: true, type: "debit", index })}
-                          data-testid={`button-delete-debit-${index}`}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                  <div className="flex justify-between p-3 rounded-lg bg-muted font-medium">
-                    <span>Total Debit</span>
-                    <span className="font-mono">{formatCurrency(finance.totalDebit)}</span>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-primary" />
-                Credit (Owed to You)
-              </CardTitle>
-              <CardDescription>Money you need to collect</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!finance?.creditList.length ? (
-                <p className="text-sm text-muted-foreground text-center py-8">
-                  No credit entries. No one owes you money!
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {finance.creditList.map((entry, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center justify-between p-3 rounded-lg border bg-card"
-                      data-testid={`credit-entry-${index}`}
-                    >
-                      <div>
-                        <span className="font-medium">{entry.person}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-semibold text-primary">
-                          {formatCurrency(entry.amount)}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleEdit("credit", index, entry)}
-                          data-testid={`button-edit-credit-${index}`}
-                        >
-                          <Edit2 className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeleteConfirm({ open: true, type: "credit", index })}
-                          data-testid={`button-delete-credit-${index}`}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                  <div className="flex justify-between p-3 rounded-lg bg-muted font-medium">
-                    <span>Total Credit</span>
-                    <span className="font-mono">{formatCurrency(finance.totalCredit)}</span>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+        <div className="grid min-w-0 gap-4 sm:gap-5 lg:grid-cols-2 lg:items-start">
+          <EntryList
+            type="debit"
+            entries={finance?.debitList ?? []}
+            total={finance?.totalDebit ?? 0}
+            onEdit={handleEdit}
+            onDelete={(type, index) => setDeleteConfirm({ open: true, type, index })}
+          />
+          <EntryList
+            type="credit"
+            entries={finance?.creditList ?? []}
+            total={finance?.totalCredit ?? 0}
+            onEdit={handleEdit}
+            onDelete={(type, index) => setDeleteConfirm({ open: true, type, index })}
+          />
         </div>
       )}
 
@@ -371,6 +381,6 @@ export default function FinancePage() {
         description="Are you sure you want to delete this finance entry? This action cannot be undone."
         isLoading={deleteEntryMutation.isPending}
       />
-    </div>
+    </PageContainer>
   );
 }

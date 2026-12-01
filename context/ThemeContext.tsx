@@ -29,6 +29,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.classList.remove("dark");
     }
     localStorage.setItem("theme", theme);
+    // Keep the browser / PWA status bar colour in sync with the in-app theme
+    const color = theme === "dark" ? "#0a0d14" : "#f5f7fa";
+    document
+      .querySelectorAll('meta[name="theme-color"]')
+      .forEach((m) => m.setAttribute("content", color));
   }, [theme]);
 
   const toggleTheme = () => {

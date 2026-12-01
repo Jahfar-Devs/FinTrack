@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { PageLoader } from "@/components/LoadingSpinner";
+import { AppSplash } from "@/components/LoadingSpinner";
 import AuthPage from "@/views/auth";
 
 export default function AuthRoute() {
@@ -18,11 +18,11 @@ export default function AuthRoute() {
   }, [isLoading, isAuthenticated, router]);
 
   if (isLoading) {
-    return <PageLoader />;
+    return <AppSplash />;
   }
 
   if (isAuthenticated) {
-    return <PageLoader />;
+    return <AppSplash />;
   }
 
   return <AuthPage />;

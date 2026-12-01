@@ -15,8 +15,14 @@ export async function GET(req: Request) {
     const emis = await storage.getEmis(userId);
     const finance = await storage.getFinance(userId);
 
-    // Current month stats
-    const currentMonth = new Date().toISOString().substring(0, 7); // YYYY-MM
+    // Current month stats. Prefer the month the client reports (its local
+    // calendar): the server clock is UTC, which is still the previous month
+    // for the first 5½ hours of the 1st in India.
+    const requestedMonth = new URL(req.url).searchParams.get("month");
+    const currentMonth =
+      requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth)
+        ? requestedMonth
+        : new Date().toISOString().substring(0, 7); // YYYY-MM
     const currentMonthData = expenseMonths.find((m) => m.month === currentMonth);
     const totalExpenses = currentMonthData?.monthlyTotal || 0;
     const monthlyEarnings = currentMonthData?.monthlyEarnings || 0;

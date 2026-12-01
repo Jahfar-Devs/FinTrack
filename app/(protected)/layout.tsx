@@ -1,63 +1,83 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AppSidebar } from "@/components/AppSidebar";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
-import { PageLoader } from "@/components/LoadingSpinner";
+import { AppSplash } from "@/components/LoadingSpinner";
 import { PWAInstallButton } from "@/components/PWAInstallButton";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { findNav, getInitials } from "@/lib/nav";
 
+/**
+ * Responsive shell, driven by CSS breakpoints (no JS layout switch, so no
+ * flash on load):
+ *  - phones: sticky glass top bar + fixed bottom tab bar, document scrolling
+ *  - tablet/desktop: sticky sidebar + sticky top bar
+ */
 function AppLayout({ children }: { children: React.ReactNode }) {
-  const isMobile = useIsMobile();
-
-  if (isMobile) {
-    return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden">
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
-          <div className="flex items-center gap-2">
-            <img
-              src="/logo.png"
-              alt="FinTrack logo"
-              className="h-8 w-8 rounded-lg object-contain"
-            />
-            <span className="font-semibold">FinTrack</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <PWAInstallButton />
-            <ThemeToggle />
-          </div>
-        </header>
-        <main className="flex-1 overflow-y-auto overflow-x-hidden pb-20">{children}</main>
-        <MobileBottomNav />
-      </div>
-    );
-  }
-
-  const style = {
-    "--sidebar-width": "16rem",
-    "--sidebar-width-icon": "3rem",
-  };
+  const pathname = usePathname();
+  const { user } = useAuth();
+  const current = findNav(pathname);
 
   return (
-    <SidebarProvider style={style as React.CSSProperties}>
-      <div className="flex h-screen w-full">
-        <AppSidebar />
-        <div className="flex flex-col flex-1 overflow-hidden">
-          <header className="flex items-center justify-between gap-2 px-4 py-2 border-b shrink-0">
-            <SidebarTrigger data-testid="button-sidebar-toggle" />
-            <div className="flex items-center gap-2">
+    <div className="flex min-h-dvh w-full">
+      <AppSidebar />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="glass sticky top-0 z-30 border-b pt-safe">
+          <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 sm:px-6 md:h-16 lg:px-8">
+            {/* Mobile brand */}
+            <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5 md:hidden">
+              <img
+                src="/logo.png"
+                alt="FinTrack logo"
+                className="h-9 w-9 shrink-0 rounded-xl bg-white object-contain p-0.5 shadow-sm ring-1 ring-border"
+              />
+              <span className="truncate text-[17px] font-bold tracking-tight">FinTrack</span>
+            </Link>
+
+            {/* Desktop breadcrumb */}
+            <div className="hidden min-w-0 items-center gap-2 text-sm md:flex">
+              <span className="text-muted-foreground">FinTrack</span>
+              {current && (
+                <>
+                  <span className="text-muted-foreground/50">/</span>
+                  <span className="truncate font-semibold">{current.title}</span>
+                </>
+              )}
+            </div>
+
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
               <PWAInstallButton />
               <ThemeToggle />
+              <Link
+                href="/profile"
+                aria-label="Profile"
+                className="ml-0.5 rounded-full ring-offset-background transition-shadow hover:ring-2 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+              >
+                <Avatar className="h-8 w-8">
+                  <AvatarFallback className="brand-gradient text-[11px] font-bold text-white">
+                    {getInitials(user?.name)}
+                  </AvatarFallback>
+                </Avatar>
+              </Link>
             </div>
-          </header>
-          <main className="flex-1 overflow-auto">{children}</main>
-        </div>
+          </div>
+        </header>
+
+        <main className="pb-nav flex-1">
+          <div key={pathname} className="mx-auto w-full max-w-7xl min-w-0 animate-page-in">
+            {children}
+          </div>
+        </main>
       </div>
-    </SidebarProvider>
+
+      <MobileBottomNav />
+    </div>
   );
 }
 
@@ -71,13 +91,12 @@ export default function ProtectedLayout({
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      // original ProtectedRoute used wouter setLocation("/") — push semantics
       router.push("/");
     }
   }, [isLoading, isAuthenticated, router]);
 
   if (isLoading) {
-    return <PageLoader />;
+    return <AppSplash />;
   }
 
   if (!isAuthenticated) {
