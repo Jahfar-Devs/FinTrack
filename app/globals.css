@@ -51,6 +51,21 @@
   --chart-4: 30 95% 52%;
   --chart-5: 345 80% 56%;
 
+  /* Category palette (user-picked per category). Raw hex: used directly in
+     SVG fills and mixed with transparent for tinted chips. */
+  --cat-blue: #257de0;
+  --cat-orange: #f47230;
+  --cat-aqua: #00b894;
+  --cat-yellow: #f2a600;
+  --cat-magenta: #e0679a;
+  --cat-green: #008a17;
+  --cat-violet: #6a4ce2;
+  --cat-red: #ec4647;
+  --cat-sky: #0ea5e9;
+  --cat-brown: #9a6a43;
+  --cat-slate: #64748b;
+  --cat-lime: #65a30d;
+
   --shadow-xs: 0 1px 2px 0 hsl(224 40% 20% / 0.05);
   --shadow-sm: 0 1px 2px 0 hsl(224 40% 20% / 0.04), 0 1px 3px 0 hsl(224 40% 20% / 0.05);
   --shadow-md: 0 6px 16px -4px hsl(224 40% 20% / 0.08), 0 2px 4px -2px hsl(224 40% 20% / 0.05);
@@ -105,6 +120,19 @@
   --chart-3: 262 82% 72%;
   --chart-4: 35 95% 60%;
   --chart-5: 345 85% 66%;
+
+  --cat-blue: #338ced;
+  --cat-orange: #e76624;
+  --cat-aqua: #00a888;
+  --cat-yellow: #d28e05;
+  --cat-magenta: #e24d8b;
+  --cat-green: #0aac23;
+  --cat-violet: #9887ef;
+  --cat-red: #eb6263;
+  --cat-sky: #38bdf8;
+  --cat-brown: #c08a5e;
+  --cat-slate: #94a3b8;
+  --cat-lime: #84cc16;
 
   --shadow-xs: 0 1px 2px 0 hsl(0 0% 0% / 0.3);
   --shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.35), inset 0 1px 0 0 hsl(0 0% 100% / 0.025);
@@ -249,6 +277,16 @@
   @media (min-width: 768px) {
     .bottom-nav-offset {
       bottom: 2rem;
+    }
+  }
+
+  /* Second floating button, stacked above the FAB */
+  .bottom-nav-offset-stack {
+    bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 5.25rem);
+  }
+  @media (min-width: 768px) {
+    .bottom-nav-offset-stack {
+      bottom: 6.25rem;
     }
   }
 

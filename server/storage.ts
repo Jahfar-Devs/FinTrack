@@ -30,7 +30,11 @@ import type {
   Reminder,
   InsertReminder,
   UpdateReminder,
+  ExpenseCategory,
+  InsertExpenseCategory,
+  UpdateExpenseCategory,
 } from "@shared/schema";
+import { DEFAULT_CATEGORIES } from "@shared/categories";
 import { addMonths, format, parse } from "date-fns";
 import { UserModel } from "./models/User";
 import { DailyExpenseModel } from "./models/DailyExpense";
@@ -42,6 +46,7 @@ import { PersonalMemoryModel } from "./models/PersonalMemory";
 import { WishlistModel } from "./models/Wishlist";
 import { DailyTaskModel } from "./models/DailyTask";
 import { ReminderModel } from "./models/Reminder";
+import { ExpenseCategoryModel } from "./models/ExpenseCategory";
 
 export interface IStorage {
   // User methods
@@ -1037,6 +1042,78 @@ export class MongoStorage implements IStorage {
 
   async saveOneSignalPlayerId(userId: string, playerId: string): Promise<void> {
     await UserModel.updateOne({ id: userId }, { $set: { oneSignalPlayerId: playerId } });
+  }
+
+  // Expense Category methods
+  /** Lists the user's categories, seeding the starter set on first use. */
+  async getExpenseCategories(userId: string): Promise<ExpenseCategory[]> {
+    let categories = await ExpenseCategoryModel.find({ userId }).lean();
+    if (categories.length === 0) {
+      const createdAt = new Date().toISOString();
+      try {
+        await ExpenseCategoryModel.insertMany(
+          DEFAULT_CATEGORIES.map((c) => ({ ...c, id: randomUUID(), userId, createdAt })),
+          { ordered: false }
+        );
+      } catch (error: any) {
+        // Two first loads racing: the unique index rejects the duplicates.
+        if (error?.code !== 11000) throw error;
+      }
+      categories = await ExpenseCategoryModel.find({ userId }).lean();
+    }
+    return categories;
+  }
+
+  async getExpenseCategory(id: string): Promise<ExpenseCategory | undefined> {
+    const category = await ExpenseCategoryModel.findOne({ id }).lean();
+    return category || undefined;
+  }
+
+  async createExpenseCategory(userId: string, data: InsertExpenseCategory): Promise<ExpenseCategory> {
+    const category: ExpenseCategory = {
+      id: randomUUID(),
+      userId,
+      ...data,
+      createdAt: new Date().toISOString(),
+    };
+    await ExpenseCategoryModel.create(category);
+    return category;
+  }
+
+  async updateExpenseCategory(id: string, data: UpdateExpenseCategory): Promise<ExpenseCategory | undefined> {
+    const category = await ExpenseCategoryModel.findOneAndUpdate(
+      { id },
+      { $set: data },
+      { new: true, lean: true }
+    );
+    return category || undefined;
+  }
+
+  /**
+   * Deletes a category. Items tagged with it move to `reassignTo` (same user and
+   * type) or become uncategorized. The last category of a type can't be removed.
+   */
+  async deleteExpenseCategory(userId: string, id: string, reassignTo?: string): Promise<void> {
+    const category = await ExpenseCategoryModel.findOne({ id, userId }).lean();
+    if (!category) throw new Error("Category not found");
+
+    const sameType = await ExpenseCategoryModel.countDocuments({ userId, type: category.type });
+    if (sameType <= 1) throw new Error("Keep at least one category of each type");
+
+    if (reassignTo) {
+      if (reassignTo === id) throw new Error("Pick a different category");
+      const target = await ExpenseCategoryModel.findOne({ id: reassignTo, userId }).lean();
+      if (!target || target.type !== category.type) throw new Error("Invalid target category");
+    }
+
+    const update = reassignTo
+      ? { $set: { "days.$[].items.$[it].categoryId": reassignTo } }
+      : { $unset: { "days.$[].items.$[it].categoryId": "" } };
+    await DailyExpenseModel.updateMany({ userId, "days.items.categoryId": id }, update, {
+      arrayFilters: [{ "it.categoryId": id }],
+    });
+
+    await ExpenseCategoryModel.deleteOne({ id, userId });
   }
 }
 

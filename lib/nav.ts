@@ -10,6 +10,7 @@ import {
   Heart,
   ClipboardCheck,
   Bell,
+  ChartColumn,
   type LucideIcon,
 } from "lucide-react";
 
@@ -28,6 +29,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { title: "Dashboard", short: "Home", url: "/dashboard", icon: LayoutDashboard, tone: "bg-primary/10 text-primary" },
       { title: "Daily Expenses", short: "Expenses", url: "/expenses", icon: Wallet, tone: "bg-success/10 text-success" },
+      { title: "Insights", short: "Insights", url: "/insights", icon: ChartColumn, tone: "bg-primary/10 text-primary" },
       { title: "EMI & Kuri", short: "EMI", url: "/emi", icon: CreditCard, tone: "bg-warning/15 text-warning" },
       { title: "Finance", short: "Finance", url: "/finance", icon: ArrowLeftRight, tone: "bg-info/10 text-info" },
     ],

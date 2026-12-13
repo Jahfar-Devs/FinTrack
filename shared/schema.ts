@@ -39,7 +39,42 @@ export const expenseItemSchema = z.object({
   purpose: z.string().min(1, "Purpose is required"),
   amount: z.number().min(0, "Amount must be positive"),
   type: z.enum(["expense", "earning"]).default("expense"),
+  categoryId: z.string().optional(), // ExpenseCategory.id; absent = uncategorized
 });
+
+// Expense Category (user-managed, applies to expense or earning items)
+export const categoryTypeSchema = z.enum(["expense", "earning"]);
+
+export const expenseCategorySchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  type: categoryTypeSchema,
+  icon: z.string(), // key into the client icon map
+  color: z.string(), // key into the client colour palette
+  createdAt: z.string(),
+});
+
+const categoryName = z.string().trim().min(1, "Name is required").max(30, "Name must be 30 characters or less");
+
+export const insertExpenseCategorySchema = z.object({
+  name: categoryName,
+  type: categoryTypeSchema,
+  icon: z.string().min(1).max(40),
+  color: z.string().min(1).max(20),
+});
+
+// Type is fixed after creation: changing it would orphan the items already tagged.
+export const updateExpenseCategorySchema = z.object({
+  name: categoryName.optional(),
+  icon: z.string().min(1).max(40).optional(),
+  color: z.string().min(1).max(20).optional(),
+});
+
+export type CategoryType = z.infer<typeof categoryTypeSchema>;
+export type ExpenseCategory = z.infer<typeof expenseCategorySchema>;
+export type InsertExpenseCategory = z.infer<typeof insertExpenseCategorySchema>;
+export type UpdateExpenseCategory = z.infer<typeof updateExpenseCategorySchema>;
 
 // Day Schema (within a month)
 export const expenseDaySchema = z.object({

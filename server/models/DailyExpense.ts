@@ -6,6 +6,7 @@ const expenseItemSchema = new Schema(
     purpose: { type: String, required: true },
     amount: { type: Number, required: true },
     type: { type: String, enum: ["expense", "earning"], default: "expense" },
+    categoryId: { type: String },
   },
   { _id: true }
 );

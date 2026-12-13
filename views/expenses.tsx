@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -22,6 +23,12 @@ import {
   Banknote,
   PieChart,
   Pencil,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  ChartColumn,
+  Shapes,
+  CalendarCheck,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -43,11 +50,15 @@ import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { SectionCard } from "@/components/SectionCard";
 import { FormField } from "@/components/FormField";
 import { Fab } from "@/components/Fab";
+import { ScrollToTopButton } from "@/components/ScrollToTopButton";
+import { CategoryPicker } from "@/components/expenses/CategoryPicker";
+import { CategoryFormDialog } from "@/components/expenses/CategoryFormDialog";
+import { CategoryIcon, buildCategoryMemory, catColor, useExpenseCategories } from "@/lib/categories";
 import { useToast } from "@/hooks/use-toast";
 import { api, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { DailyExpense, ExpenseItem } from "@shared/schema";
+import type { CategoryType, DailyExpense, ExpenseItem } from "@shared/schema";
 
 const expenseDayFormSchema = z.object({
   date: z.date(),
@@ -56,6 +67,7 @@ const expenseDayFormSchema = z.object({
       purpose: z.string().min(1, "Purpose is required"),
       amount: z.number().min(0, "Amount must be positive"),
       type: z.enum(["expense", "earning"]),
+      categoryId: z.string().optional(),
     })
   ).min(1, "At least one item is required"),
 });
@@ -98,11 +110,25 @@ export default function ExpensesPage() {
     queryFn: () => api.get<DailyExpense[]>("/expenses/months"),
   });
 
+  const { ofType, resolve } = useExpenseCategories();
+  const memory = useMemo(() => buildCategoryMemory(allMonths), [allMonths]);
+  // Picker order: most used first (ties keep alphabetical order)
+  const pickerCategories = useMemo(() => {
+    const byUsage = (type: CategoryType) =>
+      [...ofType(type)].sort((a, b) => (memory.usage.get(b.id) ?? 0) - (memory.usage.get(a.id) ?? 0));
+    return { expense: byUsage("expense"), earning: byUsage("earning") };
+  }, [ofType, memory]);
+  const [newCategoryFor, setNewCategoryFor] = useState<{ index: number; type: CategoryType } | null>(null);
+
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set([todayStr]));
+  const autoScrolledFor = useRef<string | null>(null);
+
   const form = useForm<ExpenseDayFormData>({
     resolver: zodResolver(expenseDayFormSchema),
     defaultValues: {
       date: new Date(),
-      items: [{ purpose: "", amount: 0, type: "expense" }],
+      items: [{ purpose: "", amount: 0, type: "expense", categoryId: undefined }],
     },
   });
 
@@ -253,7 +279,7 @@ export default function ExpensesPage() {
     setIsDayDialogOpen(false);
     form.reset({
       date: new Date(),
-      items: [{ purpose: "", amount: 0, type: "expense" }],
+      items: [{ purpose: "", amount: 0, type: "expense", categoryId: undefined }],
     });
   };
 
@@ -271,6 +297,7 @@ export default function ExpensesPage() {
         purpose: item.purpose,
         amount: item.amount,
         type: (item.type as "expense" | "earning") ?? "expense",
+        categoryId: item.categoryId,
       })),
     });
     setIsDayDialogOpen(true);
@@ -323,6 +350,24 @@ export default function ExpensesPage() {
     0
   );
 
+  // Opening the page (or coming back to this month) brings today's section into view
+  useEffect(() => {
+    if (!isCurrentMonth) {
+      autoScrolledFor.current = null;
+      return;
+    }
+    if (isLoading || autoScrolledFor.current === selectedMonth) return;
+    const raf = requestAnimationFrame(() => {
+      const el = document.getElementById(`day-${todayStr}`);
+      if (!el) return;
+      autoScrolledFor.current = selectedMonth;
+      const rect = el.getBoundingClientRect();
+      if (rect.top >= 0 && rect.bottom <= window.innerHeight) return; // already on screen
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isCurrentMonth, isLoading, selectedMonth, todayStr, currentMonthExpense]);
+
   if (isLoading) {
     return <PageLoader />;
   }
@@ -330,6 +375,56 @@ export default function ExpensesPage() {
   const sortedDays = currentMonthExpense?.days
     ? [...currentMonthExpense.days].sort((a, b) => a.date.localeCompare(b.date))
     : [];
+
+  // Today's slot sits in date order; when nothing is logged yet it's an "add" prompt
+  type Row = { kind: "day"; day: (typeof sortedDays)[number] } | { kind: "today" };
+  const rows: Row[] = sortedDays.map((day) => ({ kind: "day", day }));
+  if (isCurrentMonth && !sortedDays.some((d) => d.date === todayStr)) {
+    const at = sortedDays.findIndex((d) => d.date > todayStr);
+    rows.splice(at === -1 ? rows.length : at, 0, { kind: "today" });
+  }
+
+  const allExpanded = sortedDays.length > 0 && sortedDays.every((d) => expandedDays.has(d.date));
+  const toggleDay = (date: string) =>
+    setExpandedDays((prev) => {
+      const next = new Set(prev);
+      if (next.has(date)) next.delete(date);
+      else next.add(date);
+      return next;
+    });
+  const toggleAll = () => setExpandedDays(allExpanded ? new Set() : new Set(sortedDays.map((d) => d.date)));
+  const scrollToToday = () => {
+    setExpandedDays((prev) => new Set(prev).add(todayStr));
+    document.getElementById(`day-${todayStr}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  // Month spend by category, biggest first
+  const monthCategories = (() => {
+    const totals = new Map<string, number>();
+    for (const day of sortedDays) {
+      for (const item of day.items) {
+        if (item.type === "earning") continue;
+        const id = resolve(item.categoryId, "expense").id;
+        totals.set(id, (totals.get(id) ?? 0) + item.amount);
+      }
+    }
+    return [...totals.entries()]
+      .map(([id, total]) => ({ cat: resolve(id, "expense"), total }))
+      .filter((c) => c.total > 0)
+      .sort((a, b) => b.total - a.total);
+  })();
+
+  /** Category last used for this label, if it still exists. */
+  const suggestCategory = (purpose: string, type: CategoryType) => {
+    const id = memory.suggest(purpose, type);
+    return id && pickerCategories[type].some((c) => c.id === id) ? id : undefined;
+  };
+
+  const setItemType = (index: number, type: CategoryType) => {
+    if (form.getValues(`items.${index}.type`) === type) return;
+    form.setValue(`items.${index}.type`, type);
+    form.setValue(`items.${index}.categoryId`, suggestCategory(form.getValues(`items.${index}.purpose`), type));
+  };
 
   const isSaving = addDayMutation.isPending || updateDayMutation.isPending;
   const selectedDate = form.watch("date");
@@ -341,7 +436,8 @@ export default function ExpensesPage() {
   ];
 
   return (
-    <PageContainer>
+    // extra bottom room so the last day can scroll clear of the floating buttons
+    <PageContainer className="pb-28 sm:pb-28">
       <PageHeader
         title="Daily Expenses"
         description="Track your monthly expenses and earnings"
@@ -350,6 +446,17 @@ export default function ExpensesPage() {
         data-testid="text-expenses-title"
         actions={
           <>
+            <Button variant="soft" asChild data-testid="link-insights">
+              <Link href={`/insights?month=${selectedMonth}`}>
+                <ChartColumn className="h-4 w-4" />
+                Insights
+              </Link>
+            </Button>
+            <Button variant="outline" size="icon" asChild className="h-11 w-11 sm:h-10 sm:w-10">
+              <Link href="/expenses/categories" aria-label="Manage categories" title="Manage categories" data-testid="link-categories">
+                <Shapes className="h-4 w-4" />
+              </Link>
+            </Button>
             <Button variant="outline" onClick={() => setIsSalaryDialogOpen(true)} data-testid="button-set-salary">
               <IndianRupee className="h-4 w-4" />
               Set Salary
@@ -459,6 +566,41 @@ export default function ExpensesPage() {
                 </p>
               </div>
             </div>
+
+            {monthCategories.length > 0 && (
+              <Link
+                href={`/insights?month=${selectedMonth}`}
+                className="mt-3 block rounded-2xl border p-3.5 transition-colors hover:bg-accent/50 active:bg-accent/70"
+                data-testid="link-month-categories"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground">Where it went</span>
+                  <span className="flex items-center gap-0.5 text-xs font-semibold text-primary">
+                    Full insights
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+                <div className="mt-2.5 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full">
+                  {monthCategories.map(({ cat, total }) => (
+                    <div
+                      key={cat.id}
+                      className="h-full first:rounded-l-full last:rounded-r-full"
+                      style={{ width: `${(total / monthlyTotal) * 100}%`, backgroundColor: catColor(cat.color) }}
+                      title={`${cat.name}: ${formatCurrency(total)}`}
+                    />
+                  ))}
+                </div>
+                <div className="mt-3 grid grid-cols-1 gap-2 xs:grid-cols-2">
+                  {monthCategories.slice(0, 4).map(({ cat, total }) => (
+                    <div key={cat.id} className="flex min-w-0 items-center gap-2">
+                      <CategoryIcon category={cat} size="xs" />
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium">{cat.name}</span>
+                      <span className="num shrink-0 text-xs font-semibold">{formatCurrency(total)}</span>
+                    </div>
+                  ))}
+                </div>
+              </Link>
+            )}
           </div>
         ) : (
           <div className="px-4 py-5 text-center text-sm text-muted-foreground">
@@ -534,43 +676,134 @@ export default function ExpensesPage() {
           />
         </Card>
       ) : (
-        <section className="space-y-3">
-          <div className="flex min-w-0 items-end justify-between gap-3 px-1">
+        <section className="space-y-2.5">
+          <div className="flex min-w-0 items-end justify-between gap-2 px-1">
             <div className="min-w-0">
-              <h2 className="truncate text-[15px] font-bold sm:text-base">{formatMonthName(selectedMonth)} Entries</h2>
+              <h2 className="truncate text-[15px] font-bold sm:text-base">Daily entries</h2>
               <p className="num truncate text-xs text-muted-foreground">
                 Expenses {formatCurrency(monthlyTotal)} · Earnings {formatCurrency(monthlyEarnings)}
               </p>
             </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {isCurrentMonth && (
+                <Button variant="soft" size="xs" onClick={scrollToToday} data-testid="button-scroll-today">
+                  <CalendarCheck className="h-3.5 w-3.5" />
+                  Today
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={toggleAll}
+                aria-label={allExpanded ? "Collapse all days" : "Expand all days"}
+                data-testid="button-toggle-all-days"
+              >
+                {allExpanded ? <ChevronsDownUp className="h-3.5 w-3.5" /> : <ChevronsUpDown className="h-3.5 w-3.5" />}
+                {allExpanded ? "Collapse" : "Expand"}
+              </Button>
+            </div>
           </div>
 
-          {sortedDays.map((day) => {
-            const dayEarningsTotal = day.dayEarnings ?? 0;
-            const d = parse(day.date, "yyyy-MM-dd", new Date());
+          {rows.map((row) => {
+            const anchorClass = "scroll-mt-[calc(4.75rem+env(safe-area-inset-top))] md:scroll-mt-24";
 
-            return (
-              <Card key={day.date} className="overflow-hidden" data-testid={`expense-day-${day.date}`}>
-                {/* Day Header */}
-                <div className="flex min-w-0 items-center gap-3 p-3.5 sm:p-4">
-                  <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-2xl bg-primary/10 leading-none text-primary">
-                    <span className="text-lg font-extrabold">{format(d, "d")}</span>
-                    <span className="mt-0.5 text-[10px] font-bold uppercase">{format(d, "EEE")}</span>
+            if (row.kind === "today") {
+              const t = new Date();
+              return (
+                <button
+                  key="today-slot"
+                  id={`day-${todayStr}`}
+                  type="button"
+                  onClick={openAddDialog}
+                  className={cn(
+                    anchorClass,
+                    "flex w-full min-w-0 items-center gap-3 rounded-2xl border-2 border-dashed border-primary/35 bg-primary/5 p-3.5 text-left transition-colors active:bg-primary/10"
+                  )}
+                  data-testid="today-empty-slot"
+                >
+                  <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-2xl bg-primary leading-none text-primary-foreground">
+                    <span className="text-base font-extrabold">{format(t, "d")}</span>
+                    <span className="mt-0.5 text-[9px] font-bold uppercase">{format(t, "EEE")}</span>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold sm:text-[15px]">{format(d, "EEEE, MMMM d, yyyy")}</p>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      {day.dayTotal > 0 && (
-                        <span className="num text-[13px] font-bold text-destructive">-{formatCurrency(day.dayTotal)}</span>
-                      )}
-                      {dayEarningsTotal > 0 && (
-                        <span className="num text-[13px] font-bold text-success">+{formatCurrency(dayEarningsTotal)}</span>
-                      )}
-                      <span className="text-xs text-muted-foreground">
-                        {day.items.length} item{day.items.length === 1 ? "" : "s"}
-                      </span>
-                    </div>
+                    <p className="text-sm font-semibold">Today</p>
+                    <p className="truncate text-xs text-muted-foreground">Nothing logged yet. Tap to add an entry.</p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <Plus className="h-5 w-5 shrink-0 text-primary" />
+                </button>
+              );
+            }
+
+            const { day } = row;
+            const dayEarningsTotal = day.dayEarnings ?? 0;
+            const d = parse(day.date, "yyyy-MM-dd", new Date());
+            const isToday = day.date === todayStr;
+            const expanded = expandedDays.has(day.date);
+            const dayCats = Array.from(
+              new Map(
+                day.items.map((item) => {
+                  const cat = resolve(item.categoryId, (item.type ?? "expense") as CategoryType);
+                  return [cat.id, cat] as const;
+                })
+              ).values()
+            );
+
+            return (
+              <Card
+                key={day.date}
+                id={`day-${day.date}`}
+                className={cn(anchorClass, "overflow-hidden", isToday && "border-primary/40 ring-2 ring-primary/15")}
+                data-testid={`expense-day-${day.date}`}
+              >
+                {/* Day Header — tap to expand / collapse */}
+                <div className="flex min-w-0 items-center gap-1 p-1.5 pr-2 sm:p-2 sm:pr-2.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleDay(day.date)}
+                    aria-expanded={expanded}
+                    aria-controls={`day-items-${day.date}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1.5 text-left transition-colors active:bg-accent/70 sm:p-2"
+                    data-testid={`button-toggle-day-${day.date}`}
+                  >
+                    <div
+                      className={cn(
+                        "flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-2xl leading-none",
+                        isToday ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary"
+                      )}
+                    >
+                      <span className="text-base font-extrabold">{format(d, "d")}</span>
+                      <span className="mt-0.5 text-[9px] font-bold uppercase">{format(d, "EEE")}</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold sm:text-[15px]">
+                        {isToday ? "Today" : format(d, "EEEE")}
+                        <span className="font-medium text-muted-foreground">, {format(d, "MMM d")}</span>
+                      </p>
+                      <div className="mt-0.5 flex min-w-0 items-center gap-x-2.5">
+                        {day.dayTotal > 0 && (
+                          <span className="num shrink-0 text-[13px] font-bold text-destructive">-{formatCurrency(day.dayTotal)}</span>
+                        )}
+                        {dayEarningsTotal > 0 && (
+                          <span className="num shrink-0 text-[13px] font-bold text-success">+{formatCurrency(dayEarningsTotal)}</span>
+                        )}
+                        <span className="flex min-w-0 items-center -space-x-1.5">
+                          {dayCats.slice(0, 4).map((cat) => (
+                            <CategoryIcon key={cat.id} category={cat} size="xs" className="rounded-full bg-card ring-2 ring-card" />
+                          ))}
+                        </span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {day.items.length} item{day.items.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className={cn(
+                        "h-[18px] w-[18px] shrink-0 text-muted-foreground transition-transform duration-300 ease-spring",
+                        expanded && "rotate-180"
+                      )}
+                    />
+                  </button>
+                  <div className="flex shrink-0 items-center">
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -593,45 +826,54 @@ export default function ExpensesPage() {
                   </div>
                 </div>
 
-                {/* Items */}
-                <ul className="divide-y border-t">
-                  {day.items.map((item, idx) => {
-                    const itemId = (item as any)._id?.toString() || idx.toString();
-                    const isEarning = (item as any).type === "earning";
-                    return (
-                      <li key={itemId} className="flex min-w-0 items-center gap-3 py-2.5 pl-4 pr-2 sm:pl-5">
-                        <span
-                          className={cn(
-                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-                            isEarning ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"
-                          )}
-                        >
-                          {isEarning ? <ArrowDownLeft className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-sm">{item.purpose}</span>
-                        <span
-                          className={cn(
-                            "num shrink-0 text-sm font-semibold",
-                            isEarning ? "text-success" : "text-foreground"
-                          )}
-                        >
-                          {isEarning ? "+" : ""}
-                          {formatCurrency(item.amount)}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => setDeleteItemConfirm({ open: true, date: day.date, itemId })}
-                          aria-label={`Delete ${item.purpose}`}
-                          data-testid={`button-delete-item-${day.date}-${idx}`}
-                        >
-                          <Trash2 />
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                {/* Items (animated height via grid rows) */}
+                <div
+                  id={`day-items-${day.date}`}
+                  className={cn(
+                    "grid transition-[grid-template-rows] duration-300 ease-spring",
+                    expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                  )}
+                  inert={!expanded}
+                >
+                  <ul className="divide-y overflow-hidden border-t">
+                    {day.items.map((item, idx) => {
+                      const itemId = (item as any)._id?.toString() || idx.toString();
+                      const isEarning = item.type === "earning";
+                      const cat = resolve(item.categoryId, isEarning ? "earning" : "expense");
+                      return (
+                        <li key={itemId} className="flex min-w-0 items-center gap-3 py-2.5 pl-3.5 pr-2 sm:pl-4">
+                          <CategoryIcon category={cat} size="md" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">{item.purpose}</p>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {cat.name}
+                              {isEarning && " · Income"}
+                            </p>
+                          </div>
+                          <span
+                            className={cn(
+                              "num shrink-0 text-sm font-semibold",
+                              isEarning ? "text-success" : "text-foreground"
+                            )}
+                          >
+                            {isEarning ? "+" : ""}
+                            {formatCurrency(item.amount)}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => setDeleteItemConfirm({ open: true, date: day.date, itemId })}
+                            aria-label={`Delete ${item.purpose}`}
+                            data-testid={`button-delete-item-${day.date}-${idx}`}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               </Card>
             );
           })}
@@ -640,6 +882,7 @@ export default function ExpensesPage() {
 
       {/* Floating Action Button — always reachable regardless of scroll position */}
       <Fab onClick={openAddDialog} label="Add new expense entry" always data-testid="fab-add-expense" />
+      <ScrollToTopButton />
 
       {/* Set Salary Dialog */}
       <Dialog open={isSalaryDialogOpen} onOpenChange={setIsSalaryDialogOpen}>
@@ -826,6 +1069,7 @@ export default function ExpensesPage() {
 
               {fields.map((field, index) => {
                 const itemType = form.watch(`items.${index}.type`);
+                const itemCategoryId = form.watch(`items.${index}.categoryId`);
                 const isEarning = itemType === "earning";
 
                 return (
@@ -841,7 +1085,7 @@ export default function ExpensesPage() {
                       <div className="flex h-9 flex-1 items-center gap-1 rounded-xl bg-card p-1 shadow-xs xs:flex-none">
                         <button
                           type="button"
-                          onClick={() => form.setValue(`items.${index}.type`, "expense")}
+                          onClick={() => setItemType(index, "expense")}
                           className={cn(
                             "flex h-full flex-1 items-center justify-center gap-1 rounded-lg px-3 text-xs font-semibold transition-all",
                             !isEarning ? "bg-destructive text-destructive-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -854,7 +1098,7 @@ export default function ExpensesPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => form.setValue(`items.${index}.type`, "earning")}
+                          onClick={() => setItemType(index, "earning")}
                           className={cn(
                             "flex h-full flex-1 items-center justify-center gap-1 rounded-lg px-3 text-xs font-semibold transition-all",
                             isEarning ? "bg-success text-success-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -887,7 +1131,14 @@ export default function ExpensesPage() {
                         <Input
                           placeholder={isEarning ? "Source (e.g., Freelance)" : "Purpose (e.g., Food)"}
                           aria-invalid={!!form.formState.errors.items?.[index]?.purpose}
-                          {...form.register(`items.${index}.purpose`)}
+                          {...form.register(`items.${index}.purpose`, {
+                            // Auto-file a familiar label under the category it was used with before
+                            onBlur: (e) => {
+                              if (form.getValues(`items.${index}.categoryId`)) return;
+                              const suggested = suggestCategory(e.target.value, itemType);
+                              if (suggested) form.setValue(`items.${index}.categoryId`, suggested);
+                            },
+                          })}
                           data-testid={`input-purpose-${index}`}
                         />
                         {form.formState.errors.items?.[index]?.purpose && (
@@ -902,13 +1153,20 @@ export default function ExpensesPage() {
                         data-testid={`input-amount-${index}`}
                       />
                     </div>
+
+                    <CategoryPicker
+                      categories={pickerCategories[itemType]}
+                      value={itemCategoryId}
+                      onChange={(id) => form.setValue(`items.${index}.categoryId`, id)}
+                      onCreate={() => setNewCategoryFor({ index, type: itemType })}
+                    />
                   </div>
                 );
               })}
 
               <button
                 type="button"
-                onClick={() => append({ purpose: "", amount: 0, type: "expense" })}
+                onClick={() => append({ purpose: "", amount: 0, type: "expense", categoryId: undefined })}
                 className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed text-sm font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary active:scale-[0.99]"
                 data-testid="button-add-item"
               >
@@ -948,6 +1206,18 @@ export default function ExpensesPage() {
               </Button>
             </DialogFooter>
           </form>
+
+          {/* Quick-create a category without leaving the entry */}
+          <CategoryFormDialog
+            open={!!newCategoryFor}
+            onOpenChange={(open) => !open && setNewCategoryFor(null)}
+            defaultType={newCategoryFor?.type}
+            onSaved={(c) => {
+              if (newCategoryFor && c.type === newCategoryFor.type) {
+                form.setValue(`items.${newCategoryFor.index}.categoryId`, c.id);
+              }
+            }}
+          />
         </DialogContent>
       </Dialog>
 
