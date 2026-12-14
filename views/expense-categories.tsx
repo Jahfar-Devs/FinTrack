@@ -23,6 +23,7 @@ import { CategoryFormDialog } from "@/components/expenses/CategoryFormDialog";
 import { CategoryPicker } from "@/components/expenses/CategoryPicker";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
+import { cleanMonths } from "@/lib/expense-data";
 import { formatCurrency } from "@/lib/format";
 import { CATEGORIES_QUERY_KEY, CategoryIcon, useExpenseCategories } from "@/lib/categories";
 import type { CategoryType, DailyExpense, ExpenseCategory } from "@shared/schema";
@@ -45,7 +46,7 @@ export default function ExpenseCategoriesPage() {
   // All-time usage per category
   const usage = useMemo(() => {
     const map = new Map<string, { count: number; total: number }>();
-    for (const m of months ?? []) {
+    for (const m of cleanMonths(months)) {
       for (const d of m.days) {
         for (const i of d.items) {
           if (!i.categoryId) continue;

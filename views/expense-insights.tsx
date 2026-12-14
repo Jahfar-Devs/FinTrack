@@ -38,6 +38,7 @@ import { MonthlyTrendChart } from "@/components/insights/MonthlyTrendChart";
 import { SpendCalendar } from "@/components/insights/SpendCalendar";
 import { CategoryDetailDialog } from "@/components/insights/CategoryDetailDialog";
 import { api } from "@/lib/api";
+import { cleanMonths } from "@/lib/expense-data";
 import { formatCompact, formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CategoryIcon, SALARY_ID, useExpenseCategories } from "@/lib/categories";
@@ -89,10 +90,11 @@ export default function ExpenseInsightsPage() {
     else setCalMonth(thisMonth);
   }, [period, thisMonth, thisYear]);
 
-  const { data: months = [], isLoading } = useQuery({
+  const { data: rawMonths, isLoading } = useQuery({
     queryKey: ["/api/expenses/months"],
     queryFn: () => api.get<DailyExpense[]>("/expenses/months"),
   });
+  const months = useMemo(() => cleanMonths(rawMonths), [rawMonths]);
   const { categories, resolve, isLoading: categoriesLoading } = useExpenseCategories();
 
   const validIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
@@ -343,7 +345,7 @@ export default function ExpenseInsightsPage() {
             <span className="min-w-[4.75rem] px-0.5 text-center text-[13px] font-bold" data-testid="text-period">
               {period.kind === "all"
                 ? firstDate
-                  ? `Since ${pretty(firstDate, "MMM yy")}`
+                  ? `Since ${pretty(firstDate, "MMM ''yy")}`
                   : "All time"
                 : periodLabel(period, true)}
             </span>

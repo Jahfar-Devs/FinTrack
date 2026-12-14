@@ -54,6 +54,7 @@ import { ScrollToTopButton } from "@/components/ScrollToTopButton";
 import { CategoryPicker } from "@/components/expenses/CategoryPicker";
 import { CategoryFormDialog } from "@/components/expenses/CategoryFormDialog";
 import { CategoryIcon, buildCategoryMemory, catColor, useExpenseCategories } from "@/lib/categories";
+import { cleanMonths } from "@/lib/expense-data";
 import { useToast } from "@/hooks/use-toast";
 import { api, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
@@ -111,7 +112,7 @@ export default function ExpensesPage() {
   });
 
   const { ofType, resolve } = useExpenseCategories();
-  const memory = useMemo(() => buildCategoryMemory(allMonths), [allMonths]);
+  const memory = useMemo(() => buildCategoryMemory(cleanMonths(allMonths)), [allMonths]);
   // Picker order: most used first (ties keep alphabetical order)
   const pickerCategories = useMemo(() => {
     const byUsage = (type: CategoryType) =>
